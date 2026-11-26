@@ -1,9 +1,9 @@
 {
-  "frameWidth": 80,
-  "frameHeight": 78,
-  "originX": 36,
-  "originY": 74,
-  "unitsPerPixel": 3,
+  "frameWidth": 320,
+  "frameHeight": 312,
+  "originX": 144,
+  "originY": 296,
+  "unitsPerPixel": 0.75,
   "characters": {
     "male": {
       "image": "male.png",
@@ -20,7 +20,8 @@
         "follow",
         "stumble",
         "hit"
-      ]
+      ],
+      "smooth": true
     },
     "female": {
       "image": "female.png",
@@ -37,7 +38,8 @@
         "follow",
         "stumble",
         "hit"
-      ]
+      ],
+      "smooth": true
     },
     "walker": {
       "image": "walker.png",
@@ -54,7 +56,8 @@
         "air3",
         "air4",
         "lying"
-      ]
+      ],
+      "smooth": true
     },
     "dasher": {
       "image": "dasher.png",
@@ -77,8 +80,10 @@
         "spinToward",
         "spinBehind",
         "spinAway",
-        "lands"
-      ]
+        "lands",
+        "kickHit"
+      ],
+      "smooth": true
     }
   }
 }

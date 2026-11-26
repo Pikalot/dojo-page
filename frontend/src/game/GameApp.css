@@ -1,4 +1,5 @@
-/* The game fills the viewport; the page itself never scrolls. */
+/* The game fills the viewport; the page itself never scrolls. On large screens the characters
+   are drawn a little smaller instead (see characterScale in render/draw.js). */
 html:has(.game),
 body:has(.game) {
   overflow: hidden;

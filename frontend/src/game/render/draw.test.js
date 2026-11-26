@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEnemy } from '../engine/enemies.js';
 import { createSession } from '../engine/session.js';
-import { drawFrame, enemyFrame, playerFrame } from './draw.js';
+import { characterScale, drawFrame, enemyFrame, playerFrame } from './draw.js';
 import SPRITES from './sprites/sprites.json';
 
 /** A stand-in 2D context that accepts every call and remembers the transform. */
@@ -81,6 +81,39 @@ describe('sprite frames', () => {
     expect(new Set(seen)).toEqual(new Set(['hop', 'spinFront', 'spinToward', 'spinBehind', 'spinAway']));
   });
 
+  it('the whirlwind kicker jumps off the floor and stays up through the spin', () => {
+    const session = sessionWithEveryAction();
+    const kicker = session.enemies.find((e) => e.action === 'spinning');
+    session.time = kicker.actionStartedAt;
+    expect(enemyFrame(kicker, session).lift).toBe(0); // the hop starts on the floor
+    session.time = kicker.actionStartedAt + 60;
+    const halfway = enemyFrame(kicker, session).lift;
+    session.time = kicker.actionStartedAt + 300;
+    const spinning = enemyFrame(kicker, session).lift;
+    expect(halfway).toBeGreaterThan(0);
+    expect(spinning).toBeGreaterThan(halfway);
+  });
+
+  it('the whirlwind kick lands in the air, at head height, then drops to the landing pose', () => {
+    const session = sessionWithEveryAction();
+    const kicker = session.enemies.find((e) => e.action === 'spinning');
+    session.time = kicker.actionStartedAt + 300;
+    const spinLift = enemyFrame(kicker, session).lift;
+
+    kicker.kickLanded = true;
+    kicker.action = 'attacking';
+    const hit = enemyFrame(kicker, session);
+    expect(hit.frame).toBe('kickHit');
+    expect(hit.lift).toBe(spinLift);
+    expect(SPRITES.characters.dasher.frames).toContain('kickHit');
+
+    kicker.action = 'recovering';
+    kicker.actionStartedAt = session.time;
+    const after = enemyFrame(kicker, session);
+    expect(after.frame).toBe('lands');
+    expect(after.lift ?? 0).toBe(0);
+  });
+
   it('a thrown enemy rises over the player and comes down', () => {
     const session = sessionWithEveryAction();
     const thrown = session.enemies.find((e) => e.action === 'thrown');
@@ -88,6 +121,20 @@ describe('sprite frames', () => {
     expect(enemyFrame(thrown, session).lift).toBeGreaterThan(100);
     session.time = 900 + 495;
     expect(enemyFrame(thrown, session).lift).toBeLessThan(10);
+  });
+});
+
+describe('characterScale', () => {
+  it('keeps characters full size on phones and small windows', () => {
+    expect(characterScale(0.4)).toBe(1); // phone held upright
+    expect(characterScale(0.88)).toBe(1); // phone sideways
+    expect(characterScale(1)).toBe(1);
+  });
+
+  it('shrinks them gradually on larger screens, never below 80%', () => {
+    expect(characterScale(1.5)).toBeCloseTo(0.82); // 1440 x 900 window
+    expect(characterScale(1.25)).toBeGreaterThan(characterScale(1.5));
+    expect(characterScale(4)).toBe(0.8);
   });
 });
 

@@ -20,7 +20,20 @@ const SCALE = SPRITES.unitsPerPixel;
 const FRAME_W = SPRITES.frameWidth;
 const FRAME_H = SPRITES.frameHeight;
 // About how tall a standing character is, in stage units (for health pips and the warning).
-const HEAD_TOP = 140;
+const HEAD_TOP = 178;
+// How high the whirlwind kicker jumps, in stage units: enough for the level kicking foot to reach
+// a standing player's head.
+const KICK_LIFT = 52;
+
+// Characters are drawn at full size on phones and small windows, and a little smaller on large
+// screens (down to 80%), so the dojo can fill a big window without huge characters. Drawing only:
+// hits are measured by distance in stage units, so play is the same at any size. Set each frame.
+let charScale = 1;
+
+/** How much to shrink characters for a stage shown at `cssScale` CSS pixels per stage unit. */
+export function characterScale(cssScale) {
+  return cssScale <= 1 ? 1 : Math.max(0.8, 1 - (cssScale - 1) * 0.36);
+}
 
 const COLORS = {
   wall: '#f1e6d0',
@@ -55,6 +68,9 @@ function image(key, url) {
 function fitStage(ctx) {
   const { width, height } = ctx.canvas;
   const scale = Math.min(width / stage.width, height / stage.height);
+  // The canvas is sized in device pixels; CSS pixels decide how big things look.
+  const pixelRatio = ctx.canvas.clientWidth ? width / ctx.canvas.clientWidth : 1;
+  charScale = characterScale(scale / pixelRatio);
   const offsetX = (width - stage.width * scale) / 2;
   const offsetY = (height - stage.height * scale) / 2;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -107,8 +123,11 @@ function sprite(ctx, sheet, frame, x, y, { facing = 1, lift = 0, alpha = 1 } = {
   }
   ctx.save();
   ctx.globalAlpha = alpha;
+  // Detailed hand-made sheets are drawn smoothly; pixel-art placeholders keep hard pixels.
+  ctx.imageSmoothingEnabled = Boolean(meta.smooth);
+  if (meta.smooth) ctx.imageSmoothingQuality = 'high';
   ctx.translate(x, y - lift);
-  ctx.scale(facing, 1);
+  ctx.scale(facing * charScale, charScale);
   ctx.drawImage(
     img,
     index * FRAME_W,
@@ -145,8 +164,8 @@ function exclamation(ctx, x, y) {
   ctx.lineWidth = 7;
   ctx.strokeStyle = COLORS.outline;
   ctx.fillStyle = COLORS.warning;
-  ctx.strokeText('!', x, y - HEAD_TOP - 30);
-  ctx.fillText('!', x, y - HEAD_TOP - 30);
+  ctx.strokeText('!', x, y - HEAD_TOP * charScale - 30);
+  ctx.fillText('!', x, y - HEAD_TOP * charScale - 30);
   ctx.restore();
 }
 
@@ -154,7 +173,7 @@ function healthPips(ctx, enemy) {
   for (let i = 0; i < E.health; i += 1) {
     ctx.fillStyle = i < enemy.health ? COLORS.pipFull : COLORS.pipEmpty;
     ctx.beginPath();
-    ctx.arc(enemy.x - 18 + i * 12, enemy.y - HEAD_TOP - 8, 4.5, 0, Math.PI * 2);
+    ctx.arc(enemy.x - 18 + i * 12, enemy.y - HEAD_TOP * charScale - 8, 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -267,7 +286,9 @@ export function enemyFrame(enemy, session) {
     case 'windingUp':
       return { frame: 'windup', facing: towardPlayer };
     case 'attacking':
-      return { frame: enemy.kickLanded ? 'lands' : 'punch', facing: towardPlayer };
+      // The whirlwind kick lands still in the air, the level foot at the player's head.
+      if (enemy.kickLanded) return { frame: 'kickHit', facing: towardPlayer, lift: KICK_LIFT * charScale };
+      return { frame: 'punch', facing: towardPlayer };
     case 'recovering':
       return { frame: enemy.kickLanded && since < 250 ? 'lands' : 'stand', facing: towardPlayer };
     case 'pushedBack':
@@ -275,10 +296,12 @@ export function enemyFrame(enemy, session) {
     case 'dashWindUp':
       return { frame: 'crouch', facing: towardPlayer };
     case 'spinning': {
-      // A hop, then the spin loops while it flies in (a full turn every 240 ms).
-      if (since < 120) return { frame: 'hop', facing: enemy.dashDir };
+      // A hop off the floor, then the spin loops in the air while it flies in (a full turn
+      // every 240 ms).
+      const lift = KICK_LIFT * charScale;
+      if (since < 120) return { frame: 'hop', facing: enemy.dashDir, lift: lift * (since / 120) };
       const spin = ['spinFront', 'spinToward', 'spinBehind', 'spinAway'];
-      return { frame: spin[Math.floor((since - 120) / 60) % 4], facing: enemy.dashDir };
+      return { frame: spin[Math.floor((since - 120) / 60) % 4], facing: enemy.dashDir, lift };
     }
     case 'overshoot':
       return { frame: 'lands', facing: enemy.dashDir };
@@ -354,7 +377,7 @@ function drawEnemy(ctx, enemy, session, { reducedMotion }) {
 
   if (enemy.action !== 'thrown') healthPips(ctx, enemy);
   if (warning) exclamation(ctx, enemy.x, enemy.y);
-  if (enemy.delayUsed && enemy.nextAttackNotBefore > time) clockIcon(ctx, enemy.x + 34, enemy.y - HEAD_TOP - 8);
+  if (enemy.delayUsed && enemy.nextAttackNotBefore > time) clockIcon(ctx, enemy.x + 34, enemy.y - HEAD_TOP * charScale - 8);
 }
 
 /** Things to draw this frame, sorted so characters lower on screen are in front. */

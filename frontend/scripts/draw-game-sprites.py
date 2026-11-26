@@ -24,6 +24,10 @@ OUT = Path(__file__).resolve().parent.parent / 'src' / 'game' / 'render' / 'spri
 FW, FH = 80, 78
 ORIGIN = (36, 74)            # feet point (between the feet, on the floor)
 OUTLINE = (38, 26, 20, 255)
+# The game's sprite frames are 4x the size these placeholders are drawn at, so detailed hand-made
+# art (the players) keeps its resolution. Placeholders are enlarged with hard pixels, so they look
+# exactly as before.
+EXPORT = 4
 
 
 def rgb(h):
@@ -341,24 +345,33 @@ DASHER = dict(ENEMY, **{
     'spinAway': dict(lift=KICK_LIFT, bend=-4, mouth='shout', legHidden=True, swirl=110, joints=dict(TUCK, kneeF=(-1, -25), footF=(-2, -27))),
     'lands': dict(crouch=3, bend=-6, mouth='shout', impact=(ORIGIN[0] + 15, ORIGIN[1] - 3),
                   joints=P(kneeF=(9, -9), footF=(15, 0), footB=(-8, 0), elB=(-8, -33), haB=(-12, -35), elF=(8, -32), haF=(12, -34))),
+    # The kick landing on its target (the game lifts it to head height).
+    'kickHit': dict(SPIN_SIDE, lift=0),
 })
 
 CHARACTERS = {'male': PLAYER, 'female': PLAYER, 'walker': ENEMY, 'dasher': DASHER}
+# Hand-drawn art replaces these placeholders: players from scripts/import-player-sprites.py,
+# enemies from scripts/import-npc-sprites.py.
+HAND_DRAWN = {'male', 'female', 'walker', 'dasher'}
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    meta = {'frameWidth': FW, 'frameHeight': FH, 'originX': ORIGIN[0], 'originY': ORIGIN[1],
-            'unitsPerPixel': 3, 'characters': {}}
+    meta = {'frameWidth': FW * EXPORT, 'frameHeight': FH * EXPORT, 'originX': ORIGIN[0] * EXPORT,
+            'originY': ORIGIN[1] * EXPORT, 'unitsPerPixel': 3 / EXPORT, 'characters': {}}
     for key, poses in CHARACTERS.items():
         names = list(poses)
+        meta['characters'][key] = {'image': f'{key}.png', 'frames': names}
+        if key in HAND_DRAWN:
+            meta['characters'][key]['smooth'] = True     # detailed art: draw with smoothing
+            continue      # made by scripts/import-player-sprites.py; don't overwrite them
         sheet = Image.new('RGBA', (FW * len(names), FH))
         for i, name in enumerate(names):
             sheet.alpha_composite(draw(LOOKS[key], poses[name]), (i * FW, 0))
+        sheet = sheet.resize((sheet.width * EXPORT, sheet.height * EXPORT), Image.NEAREST)
         sheet.save(OUT / f'{key}.png', optimize=True)
-        meta['characters'][key] = {'image': f'{key}.png', 'frames': names}
     (OUT / 'sprites.json').write_text(json.dumps(meta, indent=2) + '\n')
-    print('wrote', ', '.join(f'{k}.png' for k in CHARACTERS), 'and sprites.json to', OUT)
+    print('wrote', ', '.join(f'{k}.png' for k in CHARACTERS if k not in HAND_DRAWN), 'and sprites.json to', OUT)
 
 
 main()
