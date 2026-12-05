@@ -1,4 +1,4 @@
-import { applyStrike, createEnemy, EPS, throwEnemy, updateEnemies } from './enemies.js';
+import { applyStrike, createEnemy, difficulty, EPS, throwEnemy, updateEnemies } from './enemies.js';
 import { judgeParry, judgeStrike } from './parry.js';
 import { createRandom } from './random.js';
 import { TUNING } from './tuning.js';
@@ -8,7 +8,7 @@ import { TUNING } from './tuning.js';
  * no React, DOM, canvas, timers or real clock. Only `step` moves time forward.
  */
 
-const { floor, player: P, score: SCORE, practice: PRACTICE, intro: INTRO } = TUNING;
+const { floor, player: P, score: SCORE, intro: INTRO } = TUNING;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -236,9 +236,12 @@ function endPlayerActions(player, end) {
 function spawnPractice(session, end) {
   if (!session.practice || end < session.nextSpawnAt) return;
   const active = session.enemies.filter((e) => e.action !== 'defeated' && e.action !== 'thrown');
-  if (active.length >= PRACTICE.maxOnStage) return;
+  // More enemies at once as the fight builds up, never more than the cap (FR-016).
+  const level = difficulty(session);
+  if (active.length >= level.onScreen) return;
   const { rng } = session;
-  const kind = rng.next() < PRACTICE.dasherChance ? 'dasher' : 'walker';
+  // Two enemy types, male and female, with the same moves.
+  const kind = rng.next() < 0.5 ? 'npcMale' : 'npcFemale';
   const fromLeft = rng.next() < 0.5;
   session.enemies.push(
     createEnemy({
@@ -249,7 +252,7 @@ function spawnPractice(session, end) {
       now: end,
     }),
   );
-  session.nextSpawnAt = end + PRACTICE.spawnGapMs;
+  session.nextSpawnAt = end + level.spawnGapMs;
 }
 
 /**

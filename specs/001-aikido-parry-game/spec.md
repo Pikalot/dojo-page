@@ -18,6 +18,11 @@ a male or female aikidoka, a punch as the normal attack, the dasher's whirlwind 
 that lead the attacker over (perfect parries throw 3 to 6 feet), defeats by thrown bodies, and
 hold-to-block.
 
+**Revision (2026-12-03)**: Two enemy types, male and female, in gi and hakama like the player,
+with the same moves (punch and hurricane kick). New damage scale (punch 1 to 2, kick 3 to 6,
+double from behind; the player has 20 health), attacks read only from the poses and the
+techniques' own sounds, and a fight that builds up to at most 7 enemies on screen.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Parry and throw an enemy (Priority: P1)
@@ -69,15 +74,17 @@ check that the character stumbles and takes the hit.
 12. **Given** an enemy is winding up on the player's line, **When** the player steps up or down
     off that line before the attack lands, **Then** the attack misses (a dodge), with no throw
     and no points.
-13. **Given** a dasher has started its whirlwind kick, **When** the player steps off its line,
-    **Then** the kick misses, the dasher skids past and has to turn around before it can attack
+13. **Given** an enemy has started its hurricane kick, **When** the player steps off its line,
+    **Then** the kick misses, the enemy skids past and has to turn around before it can attack
     again.
 14. **Given** an enemy is about to attack, **When** the player presses the parry key early and
     keeps holding it until the attack lands, **Then** the attack is blocked: no damage, no throw
     and no points.
-15. **Given** a dasher crouches with its warning, **When** it dashes, **Then** it leaps into a
-    spinning whirlwind kick, travels toward the player slowly enough to react to, and its hit
-    lands when it lands (3 × damage).
+15. **Given** an enemy crouches for a hurricane kick, **When** it leaps, **Then** it spins
+    toward the player slowly enough to react to, and its hit lands when it lands (3 to 6
+    damage).
+16. **Given** an attack lands on the player's back, **When** it hits, **Then** it is critical:
+    double damage.
 
 ---
 
@@ -170,7 +177,7 @@ their first five attempts.
 - A player strikes the same enemy again and again to keep it from ever attacking: a struck
   enemy's attack can be delayed only once until it has attacked again, so it can't be held off
   forever.
-- A player relies on strikes instead of parries: each enemy takes at least 4.5 seconds of
+- A player relies on strikes instead of parries: each enemy takes at least 2.4 seconds of
   striking, more enemies keep closing in meanwhile (up to 4 at once in later waves), and their
   hits drain the player's health, so only throwing wins the later waves.
 - A player dodges every attack by moving up and down: enemies line up again and keep
@@ -194,22 +201,33 @@ their first five attempts.
   two characters are on roughly the same line (within 20 stage units up or down). Moving off the
   line before an attack lands MUST make it miss (a dodge). A dodge gives no throw and no points.
 - **FR-001b**: Enemies MUST step up or down to line up with the player before they wind up, so a
-  dodge buys time but doesn't remove the threat. A dasher MUST keep the line it had when its
-  dash started; if the player has moved off it, the dasher overshoots and turns around before
+  dodge buys time but doesn't remove the threat. An enemy doing a hurricane kick MUST keep the
+  line it had when the kick started; if the player has moved off it, the enemy overshoots and turns around before
   it can attack again.
-- **FR-002**: Enemies MUST move toward the player and attack with a punch. Dashers MUST also have
-  a special attack, the whirlwind kick: a clear crouching wind-up, then a leap into a spinning
-  kick that travels toward the player along its line, slowly enough to react to, and hits when
-  it lands. Its hit does 3 × damage.
-- **FR-003**: Before each enemy attack lands, the game MUST show a visual warning and play a
-  sound cue, so the player can time the parry by sight or by sound.
-- **FR-004**: The parry window MUST be 250 ms long by default and 500 ms in easy mode, ending
-  at the moment the attack would land (for the whirlwind kick, the moment it lands). The middle half of the window (from 75% to 25% of the
-  window before the attack lands) is the perfect parry zone.
-- **FR-005**: A parry key press inside the window MUST cancel the attack's damage and perform
-  an Aikido throw that defeats the enemy: the character catches the attacker, leads them over
-  to the other side and drops them right next to them. A press inside the perfect parry zone
-  MUST perform a critical throw instead: the attacker is thrown 3 to 6 feet away (about 70 to
+- **FR-002**: There MUST be two enemy types, male and female, with the same moves: a **punch**
+  (the regular move) and a **hurricane kick** (the special move: a crouch, a leap into a
+  spinning kick that travels toward the player along its line slowly enough to react to, and
+  a hit when it lands). Before each attack an enemy chooses which move it is going for: early
+  in the game almost always the punch, more and more often the kick as the game goes on (see
+  FR-016a). An enemy going for a kick keeps its distance; one going for a punch walks in close.
+- **FR-002a**: Damage to the player MUST be rolled for each hit: a punch takes 1 to 2 health,
+  a hurricane kick 3 to 6. A hit that lands on the player's back is **critical**: double
+  damage (and it can't be blocked or parried, FR-006b).
+- **FR-003**: Every attack MUST be readable by sight and by sound, so the player can time the
+  parry either way. By sight: the attacker's wind-up pose (a fist drawn back, the crouch before
+  the kick); no extra marks such as a "!", glow or floor line are drawn. By sound: each
+  technique plays its own sound as its action starts (a swish for the punch, a whirl for the
+  whirlwind kick); there is no separate warning sound.
+- **FR-004**: Every attack MUST have four phases: wind-up, action, impact and follow-through.
+  The hit (contact) comes at the end of the impact. A press of the parry key during the
+  **action** is a perfect parry; during the **impact** it is a parry; during the **wind-up** it
+  only raises the guard (no catch). For a punch the action lasts 150 ms and the impact 100 ms
+  (a 250 ms parry window); easy mode makes both twice as long (500 ms). For the whirlwind kick
+  the spin is the action and the landing is the impact.
+- **FR-005**: A parry key press during an attack's impact MUST cancel the attack's damage and
+  perform an Aikido throw that defeats the enemy: the character catches the attacker, leads
+  them over to the other side and drops them right next to them. A press during the action
+  (a perfect parry) MUST perform a critical throw instead: the attacker is thrown 3 to 6 feet away (about 70 to
   140 stage units), with its own sound and flash effect (a steady glow when reduced motion is
   on).
 - **FR-006**: After every parry key press, hit or miss, the parry key MUST be ignored for a
@@ -222,6 +240,8 @@ their first five attempts.
   press was not a parry, the attack MUST be blocked: no damage, no throw and no points. While
   blocking, the character stands still in a guard. Pressing the key with no attack on its way
   only raises the guard; letting go lowers it again. The throw is shown only for a real parry.
+- **FR-006b**: Parries, catches and blocks MUST work only against an attacker the player is
+  facing. An attack from behind MUST hit, whatever the player is holding.
 
   | What the player does | Result |
   |---|---|
@@ -232,11 +252,11 @@ their first five attempts.
   | Press after the hit | Miss |
 - **FR-007**: The player MUST also have a strike that pushes an enemy back a short distance
   without damaging or knocking it down. A strike on an approaching enemy, or on a winding-up enemy whose attack hasn't been delayed
-  yet, MUST cancel any wind-up and delay its next attack by a random time between 1 and 2.5
-  seconds. Once an enemy's attack has been delayed, further strikes only push it back until it has
+  yet, MUST cancel any wind-up and delay its next attack by a random time between 0.4 and 0.6
+  seconds, always shorter than the strike cooldown (FR-007a), so the delay is only a brief reprieve. Once an enemy's attack has been delayed, further strikes only push it back until it has
   attacked again; they don't cancel its wind-up. Each strike also removes 1 of the enemy's
   health points (FR-008).
-- **FR-007a**: After a strike, the strike key MUST be ignored for a 1.5-second cooldown, so
+- **FR-007a**: After a strike, the strike key MUST be ignored for a 0.8-second cooldown, so
   strikes can't be chained. The parry key stays available during the strike cooldown.
 - **FR-007b**: A successful parry of the first attack an enemy makes after the player struck it
   MUST count as a perfect parry (strike + parry combo), with a critical throw, wherever in the
@@ -247,7 +267,8 @@ their first five attempts.
   enemy disappears once its throw lands, or right away after the last strike. Any other enemy
   that a thrown enemy touches on its way MUST be defeated too, for the same points as a throw.
   Each enemy MUST show its remaining health.
-- **FR-009**: The player MUST have a health bar. The game ends when it reaches zero.
+- **FR-009**: The player MUST have a health bar, starting at 20. The game ends when it reaches
+  zero.
 
 **Single-player, offline sessions**
 
@@ -271,7 +292,10 @@ their first five attempts.
 
 - **FR-016**: A game MUST consist of 5 waves of increasing
   difficulty, lasting about 3 to 5 minutes in total.
-- **FR-017**: The game MUST end in a win when all waves are cleared and a loss when the player's
+- **FR-016a**: The game MUST build up as it goes on (measured by enemies defeated): more enemies
+  on screen at once (from 2 at the start) and more hurricane kicks, with a fixed cap of **7
+  enemies on screen** at any time, so the dojo never gets overcrowded.
+\1 The game MUST end in a win when all waves are cleared and a loss when the player's
   health reaches zero. A win MUST end with the character bowing, then the dojo doors closing,
   before the results screen.
 - **FR-017a**: Each game MUST begin with an entrance: the character walks in from the left, bows
@@ -313,7 +337,7 @@ their first five attempts.
 - **Game session**: One player's game, on one device. Has the current wave, the player's health,
   score and counts of throws and perfect parries, and whether easy mode is on. Exists only while
   the game is open.
-- **Enemy**: A computer-controlled opponent. Has a type (walker or dasher), position, health (4
+- **Enemy**: A computer-controlled opponent. Has a type (male or female, same moves), position, health (4
   points) and current action (moving, winding up, attacking, knocked down). One successful
   parry defeats it whatever its health.
 - **Wave**: One stage of a game. Has a number and the list of enemies it sends.
@@ -348,12 +372,14 @@ their first five attempts.
   multiplayer is out of scope.
 - Art, characters and sounds are original or properly licensed, and placeholders are clearly
   marked until final assets are ready.
-- Art direction (approved 2026-11-12): arcade-brawler pixel sprites, about 5 heads tall, with
-  2-tone shading and a guard stance (fists at chest height), on a flat cartoon pixel-art dojo.
-  The player is a male or female aikidoka in a white gi and dark hakama. Enemies are
-  troublemakers with no weapons: walkers (cap and jacket) and dashers (spiky hair, headband,
-  jersey). All designs are original to this project. The first sprites are generated
-  placeholders; an artist will replace them later without gameplay changes.
+- Art direction (approved 2026-11-12, updated 2026-12-03): arcade-brawler pixel sprites with a
+  guard stance (fists at chest height), on a flat cartoon pixel-art dojo. **Everyone wears the
+  white gi and a hakama**: the player (a male or female aikidoka) in a **navy** hakama, and the
+  two enemy types (a male and a female dojo troublemaker) in a **black** hakama, so enemies are
+  easy to tell from the player at a glance. No
+  weapons. All designs are original to this project. The sprites come from the product
+  owner's sheets in `frontend/assets-src/sprites/`, imported by the scripts in
+  `frontend/scripts/`; an artist may redraw them later without gameplay changes.
 - Nothing is stored on the server, so no database or backend change is needed.
 - Desktop and laptop players use a physical keyboard; phone and tablet players use touch.
 - On phones, players are asked to turn the device sideways (landscape) to play.

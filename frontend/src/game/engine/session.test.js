@@ -19,7 +19,7 @@ describe('session basics', () => {
   it('starts in the ready phase with a full-health player', () => {
     const session = createSession({ seed: 1, easyMode: false });
     expect(session.phase).toBe('ready');
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(TUNING.player.health);
     expect(session.enemies).toEqual([]);
     expect(session.stats).toMatchObject({ throws: 0, perfectParries: 0, score: 0 });
   });
@@ -70,8 +70,14 @@ describe('parry timing does not depend on frames (SC-002)', () => {
         session.time = 600;
         session.player.x = 400;
         session.player.y = 400;
-        const enemy = createEnemy({ id: 1, kind: 'walker', x: 460, y: 400, now: 0 });
-        Object.assign(enemy, { action: 'windingUp', actionStartedAt: landsAt - 700, attackLandsAt: landsAt });
+        const enemy = Object.assign(createEnemy({ id: 1, kind: 'npcMale', x: 460, y: 400, now: 0 }), { plan: 'punch' });
+        Object.assign(enemy, {
+          action: 'windingUp',
+          actionStartedAt: landsAt - 700,
+          actionStartsAt: landsAt - 250,
+          impactStartsAt: landsAt - 100,
+          attackLandsAt: landsAt,
+        });
         session.enemies.push(enemy);
         pushInput(session, { type: 'parry', at: landsAt - before });
         const events = run(session, 600);
@@ -90,9 +96,9 @@ describe('game over (FR-009, FR-017)', () => {
     session.phase = 'fighting';
     session.player.x = 400;
     session.player.y = 400;
-    session.player.health = 10;
+    session.player.health = 1; // one punch (1 to 2 damage) ends it
     session.stats.score = 350;
-    session.enemies.push(createEnemy({ id: 1, kind: 'walker', x: 460, y: 400, now: 0 }));
+    session.enemies.push(Object.assign(createEnemy({ id: 1, kind: 'npcMale', x: 460, y: 400, now: 0 }), { plan: 'punch' }));
     return session;
   }
 
@@ -187,8 +193,11 @@ describe('hold to block (FR-006a)', () => {
     session.player.x = 400;
     session.player.y = 400;
     session.time = 1000;
-    const enemy = createEnemy({ id: 1, kind: 'walker', x: 460, y: 400, now: 0 });
-    Object.assign(enemy, { action: 'windingUp', actionStartedAt: 900, attackLandsAt: 1600 });
+    const enemy = Object.assign(createEnemy({ id: 1, kind: 'npcMale', x: 460, y: 400, now: 0 }), { plan: 'punch' });
+    // Wind-up until 1350, action until 1500, impact until contact at 1600.
+    Object.assign(enemy, {
+      action: 'windingUp', actionStartedAt: 900, actionStartsAt: 1350, impactStartsAt: 1500, attackLandsAt: 1600,
+    });
     session.enemies.push(enemy);
     return { session, landsAt: 1600 };
   }
@@ -199,7 +208,7 @@ describe('hold to block (FR-006a)', () => {
     pushInput(session, { type: 'parry', at: landsAt - 100 });
     const events = run(session, 800);
     expect(types(events)).toContain('parried');
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(TUNING.player.health);
   });
 
   it('press early and keep holding until the hit lands: blocked, no damage, no throw, no points', async () => {
@@ -209,7 +218,7 @@ describe('hold to block (FR-006a)', () => {
     expect(types(events)).toContain('blocked');
     expect(types(events)).not.toContain('parried');
     expect(types(events)).not.toContain('missedParry');
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(TUNING.player.health);
     expect(session.stats.score).toBe(0);
     expect(session.stats.throws).toBe(0);
   });
@@ -240,7 +249,9 @@ describe('hold to block (FR-006a)', () => {
     expect(events.find((e) => e.type === 'missedParry')).toMatchObject({ kind: 'early', at: landsAt - 200 });
     expect(session.player.stumbleUntil).toBe(landsAt - 200 + 500);
     expect(types(events)).toContain('playerHit');
-    expect(session.player.health).toBe(90);
+    // A punch from the front: 1 to 2 damage.
+    expect(TUNING.player.health - session.player.health).toBeGreaterThanOrEqual(1);
+    expect(TUNING.player.health - session.player.health).toBeLessThanOrEqual(2);
   });
 
   it('tapping Space with no attack coming only raises the guard: no stumble, no throw', async () => {
@@ -255,6 +266,18 @@ describe('hold to block (FR-006a)', () => {
     expect(session.player.action).toBe('idle');
     expect(session.player.stumbleUntil).toBe(0);
     expect(session.stats.throws).toBe(0);
+  });
+
+  it('with their back to the attacker, holding the guard does not block: the hit lands', async () => {
+    const { session, landsAt } = await windingUp();
+    session.player.facing = -1;
+    pushInput(session, { type: 'parry', at: landsAt - 400 });
+    const events = run(session, 800);
+    expect(types(events)).not.toContain('blocked');
+    expect(events.find((e) => e.type === 'playerHit')).toMatchObject({ critical: true });
+    // From behind it is critical: double damage, 2 to 4.
+    expect(TUNING.player.health - session.player.health).toBeGreaterThanOrEqual(2);
+    expect(TUNING.player.health - session.player.health).toBeLessThanOrEqual(4);
   });
 
   it('press after the hit: a miss', async () => {
@@ -272,11 +295,16 @@ describe('hold to block (FR-006a)', () => {
     const first = run(session, 1000);
     expect(first.map((e) => e.type)).toContain('parried');
     // Key still held. A new attacker arrives after the throw and its punch lands.
-    const second = createEnemy({ id: 2, kind: 'walker', x: 470, y: 400, now: 0 });
-    Object.assign(second, { action: 'windingUp', actionStartedAt: session.time, attackLandsAt: session.time + 200 });
+    const second = Object.assign(createEnemy({ id: 2, kind: 'npcMale', x: 470, y: 400, now: 0 }), { plan: 'punch' });
+    Object.assign(second, {
+      action: 'windingUp', actionStartedAt: session.time, actionStartsAt: session.time + 50,
+      impactStartsAt: session.time + 150, attackLandsAt: session.time + 200,
+    });
+    // After the throw the player faces the far side; turn back toward the new attacker.
+    session.player.facing = 1;
     session.enemies.push(second);
     const events = run(session, 400);
     expect(types(events)).toContain('blocked');
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(TUNING.player.health);
   });
 });

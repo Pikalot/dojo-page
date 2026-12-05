@@ -10,27 +10,30 @@ export const TUNING = Object.freeze({
   floor: Object.freeze({ left: 40, right: 920, top: 300, bottom: 500 }),
 
   player: Object.freeze({
-    health: 100,
+    // Small numbers to match the damage: a punch takes 1-2, a hurricane kick 3-6.
+    health: 20,
     speed: 220, // per second
     throwMs: 500, // can't be hit while throwing (as long as the thrown enemy's flight)
     hitMs: 300,
     strikeMs: 200,
   }),
 
+  // Every attack has four phases: wind-up, action, impact, then follow-through (FR-004).
+  // A press during the action is a perfect parry, during the impact a throw; contact (the hit)
+  // comes at the end of the impact. A press during the wind-up only raises the guard.
   parry: Object.freeze({
-    windowMs: 250,
-    easyWindowMs: 500,
-    // Perfect zone: from 0.75 × window to 0.25 × window before the attack lands.
-    perfectFrom: 0.75,
-    perfectTo: 0.25,
-    // Cooldown after every press = the window length (FR-006).
+    // Ignore the parry key for this long after every press (FR-006).
+    cooldownMs: 250,
+    easyCooldownMs: 500,
     stumbleMs: 500,
+    // Easy mode makes the action and impact phases this many times longer.
+    easyPhaseScale: 2,
   }),
 
   strike: Object.freeze({
-    cooldownMs: 1500,
-    delayMinMs: 1000,
-    delayMaxMs: 2500,
+    cooldownMs: 800,
+    delayMinMs: 400,
+    delayMaxMs: 600,
     damage: 1,
     pushBack: 60,
     pushedBackMs: 300,
@@ -39,10 +42,12 @@ export const TUNING = Object.freeze({
   distance: Object.freeze({
     lineTolerance: 20, // up or down (FR-001a)
     reach: 90, // player's parry and strike reach, across
-    attackRange: 80, // a walker starts winding up at this distance or closer
+    attackRange: 80, // an enemy planning a punch winds up at this distance or closer
     standOff: 70, // enemies stop this far from the player; the whirlwind kick lands here
+    // An enemy planning a hurricane kick stays back between these distances, then kicks.
     dashMin: 250,
     dashMax: 450,
+    kickFrom: 330,
     overshoot: 150,
     chainRadius: 40,
     // Throws land on the far side of the player: a normal throw right beside them, a critical
@@ -56,14 +61,28 @@ export const TUNING = Object.freeze({
     health: 4,
     walkSpeed: 120,
     kickSpeed: 300, // the whirlwind kick travels slowly enough to react to
-    windUpMs: Object.freeze({ walker: 700, dasher: 500 }),
+    // The punch: wind-up, action (the fist travelling), impact (arriving); contact at its end.
+    punch: Object.freeze({ windUpMs: 150, actionMs: 100, impactMs: 100 }),
+    // The whirlwind kick: the crouch (dashWindUpMs) and the hop are the wind-up, the spin is
+    // the action, the landing is the impact; contact at the end of the landing.
+    kick: Object.freeze({ hopMs: 120, impactMs: 100 }),
     dashWindUpMs: 500,
     attackMs: 200,
-    recoverMs: 500,
+    // Rhythm breakers, rolled per attack (seeded), so attacks don't come on a fixed beat:
+    // in range, an enemy hesitates this long before attacking; after an attack, it recovers
+    // this long before coming in again.
+    hesitateMinMs: 0,
+    hesitateMaxMs: 800,
+    recoverMinMs: 150,
+    recoverMaxMs: 600,
     overshootRecoverMs: 600,
-    // Every hit takes 10 health. The attack that ends a dash is a special move: 3 × damage.
-    damage: 10,
-    specialMultiplier: 3,
+    // Damage to the player, rolled per hit (seeded). Both enemy types, male and female, have the
+    // same moves. A hit that lands on the player's back is critical: double damage.
+    damage: Object.freeze({
+      punch: Object.freeze({ min: 1, max: 2 }),
+      kick: Object.freeze({ min: 3, max: 6 }),
+    }),
+    criticalMultiplier: 2,
     thrownFlightMs: 500,
     downMs: 1000,
     smokeMs: 400,
@@ -73,8 +92,18 @@ export const TUNING = Object.freeze({
   // then step into the middle of the dojo. Enemies start only after this.
   intro: Object.freeze({ startX: -40, bowX: 100, centerX: 480, walkSpeed: 200, bowMs: 1000 }),
 
-  // Endless spawning for the US1 practice build; waves replace it in US2.
-  practice: Object.freeze({ maxOnStage: 2, spawnGapMs: 2000, dasherChance: 0.3 }),
+  // How the fight builds up. Progress goes from 0 to 1 as enemies are defeated; with it the
+  // chance that an enemy plans a hurricane kick instead of a punch rises, and more enemies may
+  // be on screen at once, never more than the cap (to keep the dojo from getting crowded).
+  difficulty: Object.freeze({
+    fullAfterDefeats: 30,
+    kickChance: Object.freeze({ start: 0.1, end: 0.6 }),
+    // The chance a punch is a feint: the wind-up, then no punch (and no swish).
+    feintChance: Object.freeze({ start: 0, end: 0.15 }),
+    onScreen: Object.freeze({ start: 2, end: 7 }),
+    maxOnScreen: 7,
+    spawnGapMs: Object.freeze({ start: 2000, end: 900 }),
+  }),
 
   waveIntroMs: 2000,
   spawnGapMs: 1000,

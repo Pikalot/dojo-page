@@ -48,12 +48,12 @@ won / lost ──play again──▶ ready (new session, new seed)
 |---|---|---|
 | x, y | number | Feet position on the floor area |
 | facing | -1 or 1 | Left or right |
-| health | number | Starts at 100. Each hit takes 10 (30 for a dash special move). At 0 the game is over (`lost`) |
+| health | number | Starts at 20. A punch takes 1 to 2, a hurricane kick 3 to 6, double from behind (critical). At 0 the game is over (`lost`) |
 | action | enum | `idle`, `moving`, `striking`, `throwing`, `stumbling`, `hit`, `blocking`, and during the entrance `entering`, `bowing` |
 | actionEndsAt | number | When the current action finishes |
 | stumbleUntil | number | Set by a missed parry: `press + 500` (FR-006) |
 | parryReadyAt | number | Parry presses before this time are ignored: `press + window` after every press (FR-006) |
-| strikeReadyAt | number | Strike presses before this time are ignored: `press + 1500` (FR-007a) |
+| strikeReadyAt | number | Strike presses before this time are ignored: `press + 800` (FR-007a) |
 | guard | object or null | While the parry key is held: `{ since, parried, blocked }`. `parried` is true if the press was a parry; `blocked` becomes true when it blocks a hit (FR-006a) |
 
 Rules:
@@ -74,7 +74,8 @@ Rules:
 | Field | Type | Notes |
 |---|---|---|
 | id | number | Unique within the session |
-| kind | enum | `walker` or `dasher` |
+| kind | enum | `npcMale` or `npcFemale` (same moves) |
+| plan | enum or null | The next attack it is going for, `punch` or `kick`, chosen when it starts approaching (chance by difficulty) |
 | x, y | number | |
 
 | health | number | Starts at 4. A strike removes 1. Defeated at 0 (FR-008) |
@@ -83,16 +84,16 @@ Rules:
 | lineY | number or null | While dashing: the line (y) fixed when the dash started (FR-001b) |
 | attackLandsAt | number or null | Set while winding up; the parry window ends here |
 | fromX, toX | number | Start and end of a throw or push-back. A normal throw ends right beside the player on the far side; a critical throw ends 70 to 140 units from the player on the far side |
-| nextAttackNotBefore | number | The enemy can't start a wind-up before this time. Set by a strike to `strike time + random(1000..2500)` from the seeded generator (FR-007) |
+| nextAttackNotBefore | number | The enemy can't start a wind-up before this time. Set by a strike to `strike time + random(400..600)` from the seeded generator (FR-007) |
 | delayUsed | boolean | True once a strike has delayed this enemy; cleared when it next attacks, so it can't be held off forever |
-| special | boolean | True for the whirlwind kick (3 × damage) |
+| special | boolean | True for the hurricane kick (3 to 6 damage) |
 | comboArmed | boolean | True after the player strikes this enemy; a successful parry of its next attack is a perfect parry (FR-007b). Cleared when that attack resolves |
 
 **State machine (`action`)**
 
 ```text
 approaching ──lined up (|dy| <= 20) and in range──▶ windingUp (punch) ──attackLandsAt──▶ attacking ──▶ recovering ──▶ approaching
-approaching ──(dasher, lined up, 250 to 450 away)──▶ dashWindUp (500 ms crouch, warning) ──▶ spinning
+approaching ──(plan kick, lined up, 250 to 450 away)──▶ dashWindUp (500 ms crouch) ──▶ spinning
 spinning (whirlwind kick: airborne, travels along its line at 300 per second to a spot beside
           where the player stood; attackLandsAt = when it gets there) ──lands──▶ resolve the hit
           (player off its line: misses, skids 150 units ──▶ recovering 600 ms)
@@ -105,11 +106,12 @@ windingUp ──struck, delayUsed true──▶ stays windingUp, pushed back 60 
    every strike sets comboArmed)
 ```
 
-- `windingUp` (the punch) lasts 700 ms (walker) or 500 ms (dasher). The warning cue starts when
+- `windingUp` (the punch) lasts 700 ms (wind-up 450, action 150, impact 100). The warning cue starts when
   it starts (FR-003). For the whirlwind kick the warning starts with `dashWindUp`, and the
   parry window ends at `attackLandsAt`, the landing.
-- `attacking`: if the player wasn't parrying successfully, they lose 10 health. The attack that
-  ends a dash is a **special move** and does 3 × damage (30); a dasher attacking without
+- `attacking`: if the player wasn't parrying successfully, they lose 1 to 2 health (punch) or
+  3 to 6 (hurricane kick, the **special move**), doubled when the hit lands on their back; an
+  enemy attacking without
   dashing does the normal 10. When the attack resolves (hit or parried), `delayUsed`,
   `comboArmed` and `special` are cleared. A strike that cancels the wind-up also clears
   `special`.
@@ -136,10 +138,10 @@ live in `tuning.js`.
 |---|---|---|
 | Player reach (parry and strike) | 90 across, and within the line tolerance | "within reach" |
 | Line tolerance (depth) | 20 up or down | Attacks, parries, strikes, dashes and knock-downs connect only within this (FR-001a) |
-| Dasher overshoot | 150 | How far a dasher skids after its kick misses |
-| Enemy attack range | 80 | A walker starts its wind-up at this distance or closer |
-| Dasher dash range | 250 to 450 | A dasher starts its dash wind-up inside this band |
-| Walk speed: player / walker | 220 / 120 per second | Movement |
+| Kick overshoot | 150 | How far an enemy skids after its hurricane kick misses |
+| Enemy attack range | 80 | An enemy going for a punch starts its wind-up at this distance or closer |
+| Kick range | 250 to 450 (waits at 330) | An enemy going for a kick keeps to this band and crouches inside it |
+| Walk speed: player / enemy | 220 / 120 per second | Movement |
 | Whirlwind kick speed | 300 per second | Travel while spinning (slow enough to react to) |
 | Stand-off | 70 | Enemies stop this far from the player; the kick lands here |
 | Strike push-back | 60 | `pushedBack`, and the push on a delayed wind-up |
@@ -148,24 +150,28 @@ live in `tuning.js`.
 
 ## Parry judgment
 
-A parry press at time `p` against an enemy whose attack lands at `t`, with window `W` (250 ms,
-or 500 ms in easy mode):
+Every attack has four phases (FR-004): **wind-up** until `actionStartsAt`, **action** until
+`impactStartsAt`, **impact** until `attackLandsAt` (the contact, when the hit lands), then
+follow-through. A punch: wind-up 450 ms, action 150 ms, impact
+100 ms; easy mode doubles action and impact. The whirlwind kick: the crouch and a 120 ms hop
+are the wind-up, the spin is the action, the 100 ms landing is the impact.
+
+A press at time `p`:
 
 | Condition | Result |
 |---|---|
-| `p < parryReadyAt` or `p < stumbleUntil` | **Ignored** (no cooldown is restarted) |
-| `t - W <= p <= t` for a winding-up enemy within reach (90 units) | **Success**: that enemy is thrown and defeated, and the player is safe from its attack |
-| Otherwise | **Miss**: `stumbleUntil = p + 500` |
+| `p < parryReadyAt`, `p < stumbleUntil`, or the player is throwing | **Ignored** (no cooldown restarted) |
+| An enemy within reach, **that the player faces**, is in its action (`actionStartsAt <= p < impactStartsAt`) | **Perfect parry**: critical throw |
+| ... is in its impact (`impactStartsAt <= p <= attackLandsAt`) | **Parry**: throw, dropped right beside the player |
+| An attack within reach made contact in the last 250 ms (500 easy) | **Late**: `stumbleUntil = p + 500` |
+| Otherwise (wind-up, or nothing coming) | **Guard**: hold to block (see Player rules) |
 
-- Every press that isn't ignored sets `parryReadyAt = p + W`, so the cooldown is never shorter
-  than the window (FR-006).
-- A success is **perfect** when `t - 0.75W <= p <= t - 0.25W` (the middle half of the window:
-  62.5 to 187.5 ms before the attack lands by default), **or** when the enemy's `comboArmed` is
-  true (strike + parry combo, FR-007b).
-- A perfect success is a **critical throw**: double throw distance, its own sound and flash
-  (FR-005). Either way, the enemy is defeated.
-- When several enemies qualify, the one whose attack lands soonest is thrown; if tied, the
-  nearest. The others can still hit (spec edge case).
+- Every press that isn't ignored sets `parryReadyAt = p + 250` (500 in easy mode) (FR-006).
+- A strike + parry combo (`comboArmed`) is perfect in the impact too (FR-007b).
+- When several enemies qualify, the one whose contact comes soonest is thrown; if tied, the
+  nearest. The others can still hit.
+- Facing (FR-006b): a block also needs the attacker in front. With their back to the attacker,
+  the player is hit whatever they hold.
 
 ## Strike judgment
 
@@ -174,23 +180,22 @@ A strike press at time `s`:
 | Condition | Result |
 |---|---|
 | `s < strikeReadyAt` | **Ignored** |
-| Otherwise | `strikeReadyAt = s + 1500`. The nearest enemy within reach (90 units) that is `approaching` or `windingUp` is pushed back (see enemy rules). If none is in reach, the strike still plays and the cooldown still starts |
+| Otherwise | `strikeReadyAt = s + 800`. The nearest enemy within reach (90 units) that is `approaching` or `windingUp` is pushed back (see enemy rules). If none is in reach, the strike still plays and the cooldown still starts |
 
-## Wave and Spawn
+## Difficulty, waves and spawning
 
-| Wave | Walkers | Dashers | Max on stage at once |
-|---|---|---|---|
-| 1 | 4 | 0 | 2 |
-| 2 | 5 | 1 | 2 |
-| 3 | 6 | 2 | 3 |
-| 4 | 6 | 4 | 3 |
-| 5 | 7 | 5 | 4 |
+The fight builds up as enemies are defeated (`progress` = defeated / 30, capped at 1):
 
-- Spawns enter from the left or right edge (random side, from the seed), at least 1 s apart.
-- Enemy counts were raised when one parry became enough to defeat an enemy (40 enemies in
-  total, up from 31).
-- These numbers are tuning values kept in one place, to be adjusted in play testing toward the
-  3 to 5 minute target (SC-003).
+| | Start (progress 0) | Full (progress 1) |
+|---|---|---|
+| Chance an enemy goes for a hurricane kick | 10% | 60% |
+| Enemies on screen at once | 2 | 7 |
+| Gap between new enemies | 2000 ms | 900 ms |
+
+- **Never more than 7 enemies on screen**, whatever the progress (FR-016a).
+- Each new enemy is male or female at random (seeded) and enters from the left or right edge.
+- The 5 waves (US2) will follow the same curve; their exact enemy counts are tuning values
+  kept in `tuning.js`, adjusted in play testing toward the 3 to 5 minute target (SC-003).
 
 ## Stats and GameResult
 
@@ -214,7 +219,7 @@ Emitted by the engine each step so the UI can react without reading engine inter
 
 `waveStarted(n)`, `warning(enemyId)`, `parried(enemyId, { perfect, combo })`,
 `missedParry(early | late)`, `struck(enemyId | null, { delayed })`, `playerHit(amount, special)`,
-`dodged(enemyId)`, `blocked(enemyId)`, `dashStarted(enemyId)`, `overshoot(enemyId)`, `enemyDefeated(enemyId, by: 'throw' | 'strikes' | 'thrownInto')`,
+`attack(enemyId, move: 'punch' | 'kick')` (an attack's action starts; plays its sound), `dodged(enemyId)`, `blocked(enemyId)`, `dashStarted(enemyId)`, `overshoot(enemyId)`, `enemyDefeated(enemyId, by: 'throw' | 'strikes' | 'thrownInto')`,
 `fightStarted`, `gameWon`, `gameLost`.
 
 ## Preferences (stored on the device)

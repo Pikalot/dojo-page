@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyStrike, createEnemy, throwEnemy } from './enemies.js';
+import { applyStrike, createEnemy, difficulty, throwEnemy } from './enemies.js';
+import { judgeParry } from './parry.js';
 import { createRandom } from './random.js';
 import { createSession, pushInput, step } from './session.js';
 import { STEP_MS, TUNING } from './tuning.js';
@@ -12,8 +13,11 @@ function arena(enemies = []) {
   session.player.y = 400;
   session.player.facing = 1;
   for (const options of enemies) {
-    const enemy = createEnemy({ id: session.nextEnemyId++, kind: 'walker', x: 460, y: 400, now: 0, ...options });
-    Object.assign(enemy, options);
+    // Default: a male enemy going for a punch. Tests set `plan: 'kick'` for the hurricane kick.
+    const enemy = createEnemy({ id: session.nextEnemyId++, kind: 'npcMale', x: 460, y: 400, now: 0, ...options });
+    // Its random hesitation is already over, so it attacks as soon as it's in range; the
+    // hesitation itself has its own tests (set `hesitateUntil: null` to roll one).
+    Object.assign(enemy, { plan: 'punch', hesitateUntil: 0 }, options);
     session.enemies.push(enemy);
   }
   return session;
@@ -27,17 +31,21 @@ function run(session, ms) {
 }
 
 const types = (events) => events.map((e) => e.type);
+const FULL = TUNING.player.health;
+const hits = (events) => events.filter((e) => e.type === 'playerHit');
 const first = (session) => session.enemies[0];
+const PUNCH = TUNING.enemy.punch;
+const TO_CONTACT = PUNCH.windUpMs + PUNCH.actionMs + PUNCH.impactMs;
 
 describe('walking and winding up', () => {
-  it('walkers approach the player', () => {
+  it('enemies approach the player', () => {
     const session = arena([{ x: 800 }]);
     run(session, 500);
     expect(first(session).x).toBeLessThan(800);
     expect(first(session).action).toBe('approaching');
   });
 
-  it('a walker winds up at 80 units, not at 81, and warns', () => {
+  it('a punching enemy winds up at 80 units, not at 81, and warns', () => {
     const at80 = arena([{ x: 480 }]);
     expect(types(run(at80, STEP_MS))).toContain('warning');
     expect(first(at80).action).toBe('windingUp');
@@ -47,14 +55,58 @@ describe('walking and winding up', () => {
     expect(first(at81).action).toBe('approaching');
   });
 
-  it('a walker winds up for 700 ms, then attacks for 10 damage', () => {
+  it('a punch has its phases: wind-up, action, impact, then contact', () => {
+    const session = arena([{ x: 460 }]);
+    run(session, STEP_MS);
+    const enemy = first(session);
+    const start = session.time;
+    expect(enemy.actionStartsAt).toBeCloseTo(start + PUNCH.windUpMs, 6);
+    expect(enemy.impactStartsAt).toBeCloseTo(start + PUNCH.windUpMs + PUNCH.actionMs, 6);
+    expect(enemy.attackLandsAt).toBeCloseTo(start + TO_CONTACT, 6);
+  });
+
+  it('announces the punch when its action starts (for its sound), not at the wind-up', () => {
+    const session = arena([{ x: 460 }]);
+    const windUp = run(session, STEP_MS);
+    expect(types(windUp)).not.toContain('attack');
+    const actionAt = first(session).actionStartsAt;
+    const events = run(session, 700);
+    const attack = events.filter((e) => e.type === 'attack');
+    expect(attack).toHaveLength(1);
+    expect(attack[0]).toMatchObject({ move: 'punch' });
+    expect(attack[0].at).toBeCloseTo(actionAt, 6);
+  });
+
+  it('announces the whirlwind kick when its spin starts', () => {
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 700 }]);
+    const events = run(session, 1000);
+    const attack = events.filter((e) => e.type === 'attack');
+    expect(attack).toHaveLength(1);
+    expect(attack[0]).toMatchObject({ move: 'kick' });
+  });
+
+  it('easy mode makes the action and impact twice as long', () => {
+    const session = arena([{ x: 460 }]);
+    session.easyMode = true;
+    run(session, STEP_MS);
+    const enemy = first(session);
+    const start = session.time;
+    expect(enemy.impactStartsAt - enemy.actionStartsAt).toBeCloseTo(PUNCH.actionMs * 2, 6);
+    expect(enemy.attackLandsAt - start).toBeCloseTo(PUNCH.windUpMs + (PUNCH.actionMs + PUNCH.impactMs) * 2, 6);
+  });
+
+  it('a punch lands at the end of its phases, for 1 to 2 damage', () => {
     const session = arena([{ x: 460 }]);
     run(session, STEP_MS);
     const started = session.time;
-    expect(first(session).attackLandsAt).toBeCloseTo(started + 700, 0);
-    const events = run(session, 700);
+    expect(first(session).attackLandsAt).toBeCloseTo(started + TO_CONTACT, 0);
+    const events = run(session, TO_CONTACT);
     expect(types(events)).toContain('playerHit');
-    expect(session.player.health).toBe(90);
+    const [hit] = hits(events);
+    expect(hit).toMatchObject({ special: false, critical: false });
+    expect(hit.amount).toBeGreaterThanOrEqual(1);
+    expect(hit.amount).toBeLessThanOrEqual(2);
+    expect(session.player.health).toBe(FULL - hit.amount);
   });
 
   it('enemies line up with the player before winding up', () => {
@@ -72,7 +124,7 @@ describe('walking and winding up', () => {
     expect(first(session).action).toBe('approaching');
     run(session, 200);
     expect(first(session).action).toBe('windingUp');
-    expect(first(session).attackLandsAt).toBeGreaterThanOrEqual(1700 - 1e-6);
+    expect(first(session).attackLandsAt).toBeGreaterThanOrEqual(1000 + TO_CONTACT - 1e-6);
   });
 });
 
@@ -81,57 +133,64 @@ describe('dodging (FR-001a)', () => {
     const session = arena([{ x: 460 }]);
     run(session, STEP_MS);
     session.player.y = 430;
-    const events = run(session, 700);
+    const events = run(session, TO_CONTACT);
     expect(types(events)).toContain('dodged');
     expect(types(events)).not.toContain('playerHit');
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(FULL);
     expect(session.stats.dodges).toBe(1);
     expect(session.stats.score).toBe(0);
     expect(first(session).action).toBe('recovering');
   });
 });
 
-describe('dashers: the whirlwind kick', () => {
+describe('the hurricane kick', () => {
   const { kickSpeed } = TUNING.enemy;
 
   it('starts its crouch only between 250 and 450 units, with a special warning', () => {
-    const near = arena([{ kind: 'dasher', x: 400 + 249 }]);
+    const near = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 249 }]);
     run(near, STEP_MS);
     expect(first(near).action).toBe('approaching');
 
-    const inside = arena([{ kind: 'dasher', x: 400 + 450 }]);
+    const inside = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 450 }]);
     const events = run(inside, STEP_MS);
     expect(types(events)).toContain('dashStarted');
     expect(events.find((e) => e.type === 'warning')).toMatchObject({ special: true });
     expect(first(inside).action).toBe('dashWindUp');
 
-    const far = arena([{ kind: 'dasher', x: 400 + 451 }]);
+    const far = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 451 }]);
     run(far, STEP_MS);
     expect(first(far).action).toBe('approaching');
   });
 
   it('crouches 500 ms, then spins toward the player at kick speed and lands beside them', () => {
-    const session = arena([{ kind: 'dasher', x: 700 }]);
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 700 }]);
     run(session, STEP_MS);
     const crouchedAt = session.time;
     run(session, 500);
     const enemy = first(session);
     expect(enemy.action).toBe('spinning');
     const travel = 700 - (400 + TUNING.distance.standOff);
-    expect(enemy.attackLandsAt).toBeCloseTo(crouchedAt + 500 + (travel / kickSpeed) * 1000, 0);
+    const arrives = crouchedAt + 500 + (travel / kickSpeed) * 1000;
+    // Hop (still wind-up), spin (action) until it arrives, landing (impact), then contact.
+    expect(enemy.actionStartsAt).toBeCloseTo(crouchedAt + 500 + TUNING.enemy.kick.hopMs, 0);
+    expect(enemy.impactStartsAt).toBeCloseTo(arrives, 0);
+    expect(enemy.attackLandsAt).toBeCloseTo(arrives + TUNING.enemy.kick.impactMs, 0);
     expect(kickSpeed).toBeLessThan(700); // slower than the old dash, so there is time to react
   });
 
-  it('hits on landing for 3 × damage (30)', () => {
-    const session = arena([{ kind: 'dasher', x: 700 }]);
+  it('hits on landing for 3 to 6 damage', () => {
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 700 }]);
     // Long enough for the kick to land, not for the punch that may follow it.
     const events = run(session, 1500);
-    expect(events.find((e) => e.type === 'playerHit')).toMatchObject({ amount: 30, special: true });
-    expect(session.player.health).toBe(70);
+    const [hit] = hits(events);
+    expect(hit).toMatchObject({ special: true, critical: false });
+    expect(hit.amount).toBeGreaterThanOrEqual(3);
+    expect(hit.amount).toBeLessThanOrEqual(6);
+    expect(session.player.health).toBe(FULL - hit.amount);
   });
 
   it('keeps its line: a player who steps off it makes it miss and skid 150 units, then recover for 600 ms', () => {
-    const session = arena([{ kind: 'dasher', x: 700 }]);
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 700 }]);
     run(session, 600);
     expect(first(session).action).toBe('spinning');
     const line = first(session).lineY;
@@ -140,37 +199,40 @@ describe('dashers: the whirlwind kick', () => {
     expect(types(events)).toContain('dodged');
     expect(types(events)).toContain('overshoot');
     expect(first(session).y).toBe(line);
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(FULL);
     expect(first(session).x).toBeCloseTo(400 + TUNING.distance.standOff - 150, -1);
-    run(session, 450);
+    // The landing (impact) adds 100 ms before the skid, so recovery ends a little later.
+    run(session, 550);
     expect(first(session).action).toBe('approaching');
   });
 
   it('can be parried in the window before landing; the next attack is normal again', () => {
-    const session = arena([{ kind: 'dasher', x: 700 }]);
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 700 }]);
     run(session, 600);
     pushInput(session, { type: 'parry', at: first(session).attackLandsAt - 100 });
     run(session, 1500);
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(FULL);
     expect(session.stats.throws).toBe(1);
   });
 
-  it('a dasher that attacks without dashing punches for 10', () => {
-    const session = arena([{ kind: 'dasher', x: 460 }]);
-    const events = run(session, 600);
-    expect(events.find((e) => e.type === 'playerHit')).toMatchObject({ amount: 10, special: false });
+  it('an enemy that meant to kick but is caught up close punches instead', () => {
+    const session = arena([{ kind: 'npcFemale', plan: 'kick', x: 460 }]);
+    const events = run(session, 800);
+    expect(hits(events)[0]).toMatchObject({ special: false });
   });
 });
 
 describe('strikes', () => {
-  it('on an approaching enemy: 1 damage, pushed back for 300 ms, combo armed, attack delayed 1 to 2.5 s', () => {
+  it('on an approaching enemy: 1 damage, pushed back for 300 ms, combo armed, attack delayed briefly (shorter than the strike cooldown)', () => {
     const session = arena([{ x: 460, action: 'approaching' }]);
     const result = applyStrike(session, first(session), 0);
     const enemy = first(session);
     expect(result.delayed).toBe(true);
     expect(enemy).toMatchObject({ health: 3, action: 'pushedBack', comboArmed: true, delayUsed: true });
-    expect(enemy.nextAttackNotBefore).toBeGreaterThanOrEqual(1000);
-    expect(enemy.nextAttackNotBefore).toBeLessThanOrEqual(2500);
+    expect(enemy.nextAttackNotBefore).toBeGreaterThanOrEqual(TUNING.strike.delayMinMs);
+    expect(enemy.nextAttackNotBefore).toBeLessThanOrEqual(TUNING.strike.delayMaxMs);
+    // The delay is a short reprieve: it always ends before the player can strike again.
+    expect(TUNING.strike.delayMaxMs).toBeLessThan(TUNING.strike.cooldownMs);
     run(session, 300 + STEP_MS);
     expect(first(session).action).toBe('approaching');
   });
@@ -303,6 +365,166 @@ describe('throws and knock-downs', () => {
     session.player.action = 'throwing';
     session.player.actionEndsAt = session.time + 2000;
     run(session, 800);
-    expect(session.player.health).toBe(100);
+    expect(session.player.health).toBe(FULL);
+  });
+});
+
+describe('two enemy types with the same moves (FR-002)', () => {
+  it('a male and a female enemy can both punch and both hurricane-kick', () => {
+    for (const kind of ['npcMale', 'npcFemale']) {
+      const punch = arena([{ kind, x: 460, plan: 'punch' }]);
+      expect(hits(run(punch, 800))[0], kind).toMatchObject({ special: false });
+      const kick = arena([{ kind, x: 700, plan: 'kick' }]);
+      expect(hits(run(kick, 1500))[0], kind).toMatchObject({ special: true });
+    }
+  });
+
+  it('an enemy going for a kick keeps its distance instead of walking in', () => {
+    // Not allowed to attack yet, so it waits at kicking distance instead of walking in.
+    const session = arena([{ kind: 'npcMale', x: 900, plan: 'kick', nextAttackNotBefore: 99999 }]);
+    run(session, 3000);
+    const gap = Math.abs(first(session).x - session.player.x);
+    expect(gap).toBeGreaterThanOrEqual(TUNING.distance.dashMin);
+  });
+});
+
+describe('critical hits from behind', () => {
+  it('a punch on the player\'s back does double damage (2 to 4)', () => {
+    const session = arena([{ x: 460 }]);
+    session.player.facing = -1; // back turned to the attacker
+    const [hit] = hits(run(session, 800));
+    expect(hit.critical).toBe(true);
+    expect(hit.amount).toBeGreaterThanOrEqual(2);
+    expect(hit.amount).toBeLessThanOrEqual(4);
+    expect(hit.amount % 2).toBe(0);
+  });
+
+  it('a hurricane kick on the player\'s back does double damage (6 to 12)', () => {
+    const session = arena([{ kind: 'npcFemale', x: 700, plan: 'kick' }]);
+    session.player.facing = -1;
+    const [hit] = hits(run(session, 1500));
+    expect(hit).toMatchObject({ special: true, critical: true });
+    expect(hit.amount).toBeGreaterThanOrEqual(6);
+    expect(hit.amount).toBeLessThanOrEqual(12);
+  });
+
+  it('damage rolls stay inside their ranges over many hits', () => {
+    for (let seed = 1; seed <= 30; seed += 1) {
+      const session = arena([{ x: 460 }]);
+      session.rng = createRandom(seed);
+      const [hit] = hits(run(session, 800));
+      expect([1, 2]).toContain(hit.amount);
+    }
+  });
+});
+
+describe('the fight builds up (difficulty)', () => {
+  function atDefeats(n) {
+    const session = arena();
+    session.stats.enemiesDefeated = n;
+    return difficulty(session);
+  }
+
+  it('starts with mostly punches and few enemies, and ends with more kicks and more enemies', () => {
+    const start = atDefeats(0);
+    const late = atDefeats(TUNING.difficulty.fullAfterDefeats);
+    expect(start.kickChance).toBeLessThan(late.kickChance);
+    expect(start.onScreen).toBeLessThan(late.onScreen);
+    expect(start.spawnGapMs).toBeGreaterThan(late.spawnGapMs);
+    expect(start.kickChance).toBeLessThanOrEqual(0.15);
+  });
+
+  it('never allows more than 7 enemies on screen, however long the fight', () => {
+    for (const n of [0, 10, 30, 100, 1000]) expect(atDefeats(n).onScreen).toBeLessThanOrEqual(7);
+    expect(atDefeats(1000).onScreen).toBe(7);
+  });
+
+  it('early enemies mostly choose punches, late ones kick much more often', () => {
+    function kickShare(defeats) {
+      const session = arena();
+      session.stats.enemiesDefeated = defeats;
+      let kicks = 0;
+      for (let i = 0; i < 400; i += 1) {
+        const enemy = createEnemy({ id: i, kind: 'npcMale', x: 900, y: 400 });
+        session.enemies = [enemy];
+        step(session, STEP_MS);
+        if (enemy.plan === 'kick') kicks += 1;
+      }
+      return kicks / 400;
+    }
+    expect(kickShare(0)).toBeLessThan(0.2);
+    expect(kickShare(TUNING.difficulty.fullAfterDefeats)).toBeGreaterThan(0.45);
+  });
+});
+
+describe('no fixed rhythm', () => {
+  const E = TUNING.enemy;
+  const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+  function seeded(seed, enemies) {
+    const session = arena(enemies);
+    session.rng = createRandom(seed);
+    return session;
+  }
+
+  it('an enemy in range hesitates a random time before its wind-up', () => {
+    const starts = seeds.map((seed) => {
+      const session = seeded(seed, [{ x: 460, hesitateUntil: null }]);
+      while (first(session).action === 'approaching') run(session, STEP_MS);
+      return first(session).actionStartedAt;
+    });
+    for (const at of starts) {
+      expect(at).toBeGreaterThanOrEqual(E.hesitateMinMs);
+      expect(at).toBeLessThanOrEqual(E.hesitateMaxMs + STEP_MS);
+    }
+    expect(new Set(starts.map(Math.round)).size).toBeGreaterThan(5);
+  });
+
+  it('recovers a random time after an attack', () => {
+    const pauses = seeds.map((seed) => {
+      const session = seeded(seed, [{ x: 460 }]);
+      run(session, STEP_MS);
+      session.player.y = 430; // dodge it
+      run(session, TO_CONTACT);
+      const enemy = first(session);
+      expect(enemy.action).toBe('recovering');
+      return enemy.actionEndsAt - enemy.actionStartedAt;
+    });
+    for (const ms of pauses) {
+      expect(ms).toBeGreaterThanOrEqual(E.recoverMinMs);
+      expect(ms).toBeLessThanOrEqual(E.recoverMaxMs);
+    }
+    expect(new Set(pauses).size).toBeGreaterThan(5);
+  });
+
+  it('never feints early in the fight', () => {
+    for (const seed of seeds) {
+      const session = seeded(seed, [{ x: 460 }]);
+      run(session, STEP_MS);
+      expect(first(session).feint).toBe(false);
+    }
+  });
+
+  it('later, some punches are feints: a wind-up, then no punch, no sound, nothing to catch', () => {
+    const feints = seeds
+      .map((seed) => {
+        const session = seeded(seed, [{ x: 460 }]);
+        session.stats.enemiesDefeated = TUNING.difficulty.fullAfterDefeats;
+        run(session, STEP_MS);
+        return session;
+      })
+      .filter((session) => first(session).feint);
+    expect(feints.length).toBeGreaterThan(0);
+    expect(feints.length).toBeLessThan(seeds.length / 2);
+
+    const session = feints[0];
+    const enemy = first(session);
+    const caught = judgeParry({ at: enemy.actionStartsAt + 1, player: session.player, enemies: session.enemies });
+    expect(caught.result).not.toBe('success');
+
+    const events = run(session, TO_CONTACT);
+    expect(types(events)).toContain('feinted');
+    expect(types(events)).not.toContain('attack');
+    expect(types(events)).not.toContain('playerHit');
+    expect(session.player.health).toBe(FULL);
   });
 });

@@ -1,13 +1,14 @@
+import { attackPhase } from '../engine/enemies.js';
 import { TUNING } from '../engine/tuning.js';
 // Cartoon pixel-art dojo drawn by scripts/draw-game-background.py.
 import dojoBackgroundUrl from './dojo-background.png';
 // Character sprite sheets drawn by scripts/draw-game-sprites.py. Placeholder art: an artist can
 // replace the PNGs (same frame size, feet point and frame names; see sprites/README.md).
-import dasherUrl from './sprites/dasher.png';
 import femaleUrl from './sprites/female.png';
 import maleUrl from './sprites/male.png';
+import npcFemaleUrl from './sprites/npc-female.png';
+import npcMaleUrl from './sprites/npc-male.png';
 import SPRITES from './sprites/sprites.json';
-import walkerUrl from './sprites/walker.png';
 
 /*
  * Draws one frame of the game. Hit boxes come only from the engine's stage units; drawing
@@ -15,7 +16,8 @@ import walkerUrl from './sprites/walker.png';
  */
 
 const { stage, floor, enemy: E, player: P } = TUNING;
-const SHEET_URLS = { male: maleUrl, female: femaleUrl, walker: walkerUrl, dasher: dasherUrl };
+// Players (male, female) and the two enemy types (npcMale, npcFemale); enemies share the moves.
+const SHEET_URLS = { male: maleUrl, female: femaleUrl, npcMale: npcMaleUrl, npcFemale: npcFemaleUrl };
 const SCALE = SPRITES.unitsPerPixel;
 const FRAME_W = SPRITES.frameWidth;
 const FRAME_H = SPRITES.frameHeight;
@@ -40,14 +42,12 @@ const COLORS = {
   wallTrim: '#8a4f08',
   floor: '#c9cf8f',
   outline: '#1c1c1c',
-  warning: '#ffcf33',
   flash: '#ffffff',
   shadow: 'rgb(0 0 0 / 0.18)',
   pipFull: '#e99a37',
   pipEmpty: 'rgb(0 0 0 / 0.25)',
   smoke: '#e6e4e4',
   white: '#ffffff',
-  dashLine: 'rgb(122 35 30 / 0.45)',
 };
 
 // ---- Images, loaded once on first draw. Until they arrive, simple shapes stand in. ----
@@ -154,18 +154,6 @@ function glow(ctx, x, y, color, alpha) {
   ctx.beginPath();
   ctx.ellipse(x, y - 65, 50, 80, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
-}
-
-function exclamation(ctx, x, y) {
-  ctx.save();
-  ctx.font = 'bold 44px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = COLORS.outline;
-  ctx.fillStyle = COLORS.warning;
-  ctx.strokeText('!', x, y - HEAD_TOP * charScale - 30);
-  ctx.fillText('!', x, y - HEAD_TOP * charScale - 30);
   ctx.restore();
 }
 
@@ -284,7 +272,8 @@ export function enemyFrame(enemy, session) {
       return { frame: close ? 'stand' : walkFrame(time + enemy.id * 70), facing: towardPlayer };
     }
     case 'windingUp':
-      return { frame: 'windup', facing: towardPlayer };
+      // Wind-up pose, then the punch through its action and impact (the phases players read).
+      return { frame: attackPhase(enemy, time) === 'windup' ? 'windup' : 'punch', facing: towardPlayer };
     case 'attacking':
       // The whirlwind kick lands still in the air, the level foot at the player's head.
       if (enemy.kickLanded) return { frame: 'kickHit', facing: towardPlayer, lift: KICK_LIFT * charScale };
@@ -298,10 +287,18 @@ export function enemyFrame(enemy, session) {
     case 'spinning': {
       // A hop off the floor, then the spin loops in the air while it flies in (a full turn
       // every 240 ms).
+      // Phases: the hop is the end of the wind-up, the spin is the action, the arriving kick
+      // is the impact.
       const lift = KICK_LIFT * charScale;
-      if (since < 120) return { frame: 'hop', facing: enemy.dashDir, lift: lift * (since / 120) };
+      const phase = attackPhase(enemy, time);
+      if (phase === 'windup') {
+        const hop = Math.max(1, enemy.actionStartsAt - enemy.actionStartedAt);
+        return { frame: 'hop', facing: enemy.dashDir, lift: lift * Math.min(1, since / hop) };
+      }
+      if (phase === 'impact') return { frame: 'kickHit', facing: enemy.dashDir, lift };
       const spin = ['spinFront', 'spinToward', 'spinBehind', 'spinAway'];
-      return { frame: spin[Math.floor((since - 120) / 60) % 4], facing: enemy.dashDir, lift };
+      const spinning = time - enemy.actionStartsAt;
+      return { frame: spin[Math.floor(spinning / 60) % 4], facing: enemy.dashDir, lift };
     }
     case 'overshoot':
       return { frame: 'lands', facing: enemy.dashDir };
@@ -328,7 +325,7 @@ export function enemyFrame(enemy, session) {
 }
 
 function drawEnemy(ctx, enemy, session, { reducedMotion }) {
-  const { player, time } = session;
+  const { time } = session;
   const since = time - enemy.actionStartedAt;
   const { frame, facing, lift = 0 } = enemyFrame(enemy, session);
 
@@ -340,21 +337,8 @@ function drawEnemy(ctx, enemy, session, { reducedMotion }) {
     return;
   }
 
-  // The warning is the wind-up pose itself plus a "!" (FR-003). No glow: players read the
-  // attack's phases to time the grab.
-  const warning = enemy.action === 'windingUp' || enemy.action === 'dashWindUp';
-  if (enemy.action === 'dashWindUp') {
-    // A line on the floor shows where the kick will come.
-    ctx.save();
-    ctx.strokeStyle = COLORS.dashLine;
-    ctx.lineWidth = 6;
-    ctx.setLineDash([14, 10]);
-    ctx.beginPath();
-    ctx.moveTo(enemy.x, enemy.y);
-    ctx.lineTo(player.x, enemy.y);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // No drawn warning (no glow, "!" or floor line): the wind-up pose itself is the visual
+  // warning, with the warning sound (FR-003). Players read the attack's phases to time the grab.
   if (enemy.action === 'thrown' && enemy.critical) {
     const flash = reducedMotion ? 0.35 : Math.max(0, 0.8 - since / E.thrownFlightMs);
     glow(ctx, enemy.x, enemy.y - lift, COLORS.flash, flash);
@@ -376,7 +360,6 @@ function drawEnemy(ctx, enemy, session, { reducedMotion }) {
   sprite(ctx, enemy.kind, frame, enemy.x, enemy.y, { facing, lift });
 
   if (enemy.action !== 'thrown') healthPips(ctx, enemy);
-  if (warning) exclamation(ctx, enemy.x, enemy.y);
   if (enemy.delayUsed && enemy.nextAttackNotBefore > time) clockIcon(ctx, enemy.x + 34, enemy.y - HEAD_TOP * charScale - 8);
 }
 

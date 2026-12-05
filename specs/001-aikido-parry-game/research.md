@@ -69,11 +69,12 @@ All open technical questions from the plan's Technical Context are resolved belo
 ## R6. Sound
 
 - **Decision**: Short sounds made with the Web Audio API at runtime (tones and noise bursts for
-  the warning cue, throw, critical throw, strike, hit and wave start). The game starts with sound
+  each technique as its action starts, throw, critical throw, block, strike, hit and wave
+  start). There is no warning sound: like fighting games, players hear the move itself. The game starts with sound
   off. Sound turns on only through the sound button or switch; that click is also the user
   gesture browsers require before audio can play. Game keys never turn sound on (FR-024).
-- **Rationale**: No audio files to license, download or translate. The warning cue is the one
-  sound that matters for play (FR-003), and a synthesized tone is easy to keep distinct.
+- **Rationale**: No audio files to license, download or translate. The technique sounds are the
+  ones that matter for play (FR-003): each must be easy to tell apart.
 - **Alternatives considered**: Audio files (better sound later, but licensing and download size
   now; the sound module can swap them in without other changes).
 
@@ -154,16 +155,16 @@ All open technical questions from the plan's Technical Context are resolved belo
 ## R13. Cooldowns and the strike + parry combo
 
 - **Decision**: Parry cooldown equals the parry window (250 ms, or 500 ms in easy mode) after
-  every press; a missed press adds a 0.5 s stumble. Strike cooldown is 1.5 s. A strike cancels an enemy's wind-up and delays its next attack by a random 1 to 2.5 s from
+  every press; a missed press adds a 0.5 s stumble. Strike cooldown is 0.8 s (lowered from 1.5 s by the product owner on 2026-12-04: 1.5 s felt unrealistic). A strike cancels an enemy's wind-up and delays its next attack by a random 0.4 to 0.6 s (always shorter than the strike cooldown, so it is only a brief reprieve; shortened from 1 to 2.5 s on 2026-12-04 to speed the game up) from
   the seeded generator, at most once per attack; after that, strikes only push the enemy back
   and don't cancel its wind-up. Enemies have 4 health points; a strike removes 1 and a successful parry defeats at once. Parrying that enemy's next attack counts as a perfect
   parry (combo).
 - **Rationale**: Set by the product owner on 2026-11-12 to stop key mashing and strike chains
   while rewarding a strike-then-parry rhythm. The random delay stops players from learning a
   fixed strike-then-press timing. Limiting the delay to once per attack, and not letting later strikes cancel a wind-up, stops a
-  player from holding an enemy off forever: otherwise striking every 1.5 s could cancel each new
+  player from holding an enemy off forever: otherwise striking every 0.8 s could cancel each new
   wind-up indefinitely. Strikes give kids who can't time a parry yet a slow way through, but a strike-only enemy takes
-  at least 4.5 s while others close in and attack, so parrying stays the way to win.
+  at least 2.4 s while others close in and attack, so parrying stays the way to win.
 - **Watch in play-testing**: pressing exactly once per cooldown (every 250 ms) would always put
   one press inside a 250 ms window if presses never missed. The miss stumble (500 ms) is what
   breaks this pattern. If mashing still works too often, raise the parry cooldown above the

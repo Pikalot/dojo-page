@@ -56,8 +56,12 @@ export function createSounds() {
   }
 
   const SOUNDS = {
-    warning: () => tone({ freq: 600, to: 950, duration: 0.14, type: 'square', peak: 0.08 }),
-    dash: () => noise({ duration: 0.3, filter: 'lowpass', freq: 500, to: 150, peak: 0.25 }),
+    // Technique sounds, played as an attack's action starts (no separate warning sound).
+    swish: () => noise({ duration: 0.12, filter: 'highpass', freq: 1200, to: 3000, peak: 0.22 }),
+    whirl: () => {
+      noise({ duration: 0.35, filter: 'bandpass', freq: 400, to: 1600, peak: 0.2 });
+      tone({ freq: 220, to: 330, duration: 0.35, type: 'sawtooth', peak: 0.04 });
+    },
     parry: () => {
       tone({ freq: 1320, duration: 0.25, peak: 0.15 });
       tone({ freq: 1980, duration: 0.2, peak: 0.08 });

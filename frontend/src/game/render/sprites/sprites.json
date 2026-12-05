@@ -41,26 +41,8 @@
       ],
       "smooth": true
     },
-    "walker": {
-      "image": "walker.png",
-      "frames": [
-        "stand",
-        "walk1",
-        "walk2",
-        "windup",
-        "punch",
-        "pushed",
-        "caught",
-        "air1",
-        "air2",
-        "air3",
-        "air4",
-        "lying"
-      ],
-      "smooth": true
-    },
-    "dasher": {
-      "image": "dasher.png",
+    "npcMale": {
+      "image": "npc-male.png",
       "frames": [
         "stand",
         "walk1",
@@ -82,8 +64,32 @@
         "spinAway",
         "lands",
         "kickHit"
-      ],
-      "smooth": true
+      ]
+    },
+    "npcFemale": {
+      "image": "npc-female.png",
+      "frames": [
+        "stand",
+        "walk1",
+        "walk2",
+        "windup",
+        "punch",
+        "pushed",
+        "caught",
+        "air1",
+        "air2",
+        "air3",
+        "air4",
+        "lying",
+        "crouch",
+        "hop",
+        "spinFront",
+        "spinToward",
+        "spinBehind",
+        "spinAway",
+        "lands",
+        "kickHit"
+      ]
     }
   }
 }

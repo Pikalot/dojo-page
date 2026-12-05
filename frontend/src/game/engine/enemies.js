@@ -1,3 +1,4 @@
+import { facesAttacker } from './parry.js';
 import { TUNING } from './tuning.js';
 
 /**
@@ -19,6 +20,8 @@ export function createEnemy({ id, kind, x, y, now = 0 }) {
     x,
     y,
     health: E.health,
+    // The next attack it is going for: 'punch' or 'kick'; chosen when it starts approaching.
+    plan: null,
     action: 'approaching',
     actionStartedAt: now,
     actionEndsAt: 0,
@@ -33,6 +36,10 @@ export function createEnemy({ id, kind, x, y, now = 0 }) {
     nextAttackNotBefore: 0,
     delayUsed: false,
     comboArmed: false,
+    // In range, it won't attack before this time (a random hesitation); null until rolled.
+    hesitateUntil: null,
+    // True when the punch being wound up is a feint: no punch follows.
+    feint: false,
     // True for the whirlwind kick (a special move, 3 × damage).
     special: false,
     // True after a whirlwind kick has landed, until the next attack (for the landing pose).
@@ -65,16 +72,88 @@ function setAction(enemy, action, startedAt, durationMs = 0) {
   enemy.actionEndsAt = startedAt + durationMs;
 }
 
+/**
+ * How far the fight has built up (progress 0 to 1, by enemies defeated), and what that means:
+ * the chance an enemy goes for a hurricane kick, how many enemies may be on screen at once
+ * (never more than the cap), and the gap between new enemies.
+ */
+export function difficulty(session) {
+  const DIF = TUNING.difficulty;
+  const progress = Math.min(1, session.stats.enemiesDefeated / DIF.fullAfterDefeats);
+  const lerp = ({ start, end }) => start + (end - start) * progress;
+  return {
+    progress,
+    kickChance: lerp(DIF.kickChance),
+    feintChance: lerp(DIF.feintChance),
+    onScreen: Math.min(DIF.maxOnScreen, Math.round(lerp(DIF.onScreen))),
+    spawnGapMs: lerp(DIF.spawnGapMs),
+  };
+}
+
+/** How long an enemy recovers after an attack: random each time, so there's no fixed beat. */
+function recoverTime(session) {
+  return session.rng.int(E.recoverMinMs, E.recoverMaxMs);
+}
+
+/**
+ * In range and allowed to attack: wait a random hesitation first (rolled once, when it first
+ * gets there), so an enemy doesn't attack the instant it arrives.
+ */
+function doneHesitating(session, enemy, end) {
+  if (enemy.hesitateUntil == null) {
+    enemy.hesitateUntil = end + session.rng.int(E.hesitateMinMs, E.hesitateMaxMs);
+  }
+  return end >= enemy.hesitateUntil - EPS;
+}
+
+/** Easy mode stretches the action and impact phases, so attacks are slower to read. */
+function phaseScale(session) {
+  return session.easyMode ? TUNING.parry.easyPhaseScale : 1;
+}
+
+/**
+ * Which phase an attack is in at `time`: 'windup', 'action', 'impact', or null when no
+ * attack is on its way. Contact (the hit) is at the end of the impact, `attackLandsAt`.
+ */
+export function attackPhase(enemy, time) {
+  if (enemy.attackLandsAt == null || time > enemy.attackLandsAt) return null;
+  if (time < enemy.actionStartsAt) return 'windup';
+  if (time < enemy.impactStartsAt) return 'action';
+  return 'impact';
+}
+
+/**
+ * When an attack's action starts, say so once: the game plays that technique's own sound
+ * (a punch swish, a kick whirl). There is no separate warning sound (FR-003).
+ */
+function announceAction(session, enemy, end, move) {
+  if (enemy.actionAnnounced || enemy.actionStartsAt == null || end < enemy.actionStartsAt - EPS) return;
+  enemy.actionAnnounced = true;
+  emit(session, { type: 'attack', at: enemy.actionStartsAt, enemyId: enemy.id, move });
+}
+
 function startWindUp(session, enemy, at, { special = false } = {}) {
+  enemy.actionAnnounced = false;
+  const { windUpMs, actionMs, impactMs } = E.punch;
+  const scale = phaseScale(session);
   enemy.kickLanded = false;
-  setAction(enemy, 'windingUp', at, E.windUpMs[enemy.kind]);
-  enemy.attackLandsAt = at + E.windUpMs[enemy.kind];
+  enemy.plan = null;
+  enemy.actionStartsAt = at + windUpMs;
+  enemy.impactStartsAt = enemy.actionStartsAt + actionMs * scale;
+  enemy.attackLandsAt = enemy.impactStartsAt + impactMs * scale;
+  setAction(enemy, 'windingUp', at, enemy.attackLandsAt - at);
   enemy.special = special;
+  enemy.hesitateUntil = null;
+  // Later in the fight, some punches are feints (no roll while the chance is still 0).
+  const { feintChance } = difficulty(session);
+  enemy.feint = !special && feintChance > 0 && session.rng.next() < feintChance;
   emit(session, { type: 'warning', at, enemyId: enemy.id, special });
 }
 
 function cancelAttack(enemy) {
   enemy.attackLandsAt = null;
+  enemy.actionStartsAt = null;
+  enemy.impactStartsAt = null;
   enemy.special = false;
 }
 
@@ -103,25 +182,29 @@ function resolveAttack(session, enemy) {
     session.stats.dodges += 1;
     session.stats.score += SCORE.dodge;
     emit(session, { type: 'dodged', at, enemyId: enemy.id });
-    setAction(enemy, 'recovering', at, E.recoverMs);
+    setAction(enemy, 'recovering', at, recoverTime(session));
     return 'dodged';
   }
   if (outOfReach || protectedByThrow) {
-    setAction(enemy, 'recovering', at, E.recoverMs);
+    setAction(enemy, 'recovering', at, recoverTime(session));
     return 'missed';
   }
-  if (player.guard) {
+  if (player.guard && facesAttacker(player, enemy)) {
     // Hold to block (FR-006a): no damage, no throw, no points; the attacker bounces off.
+    // With their back to the attacker, the player is hit whatever they are holding.
     player.guard.blocked = true;
     emit(session, { type: 'blocked', at, enemyId: enemy.id, special });
-    setAction(enemy, 'recovering', at, E.recoverMs);
+    setAction(enemy, 'recovering', at, recoverTime(session));
     return 'blocked';
   }
-  const amount = E.damage * (special ? E.specialMultiplier : 1);
+  // Damage is rolled per hit; a hit on the player's back is critical: double damage.
+  const range = special ? E.damage.kick : E.damage.punch;
+  const critical = !facesAttacker(player, enemy);
+  const amount = session.rng.int(range.min, range.max) * (critical ? E.criticalMultiplier : 1);
   player.health = Math.max(0, player.health - amount);
   player.action = 'hit';
   player.actionEndsAt = at + P.hitMs;
-  emit(session, { type: 'playerHit', at, enemyId: enemy.id, amount, special });
+  emit(session, { type: 'playerHit', at, enemyId: enemy.id, amount, special, critical });
   setAction(enemy, 'attacking', at, E.attackMs);
   return 'hit';
 }
@@ -159,25 +242,46 @@ function updateEnemy(session, enemy, end, dtMs) {
   switch (enemy.action) {
     case 'approaching': {
       const distance = Math.abs(dx);
-      if (lined && canAttack) {
-        if (enemy.kind === 'dasher' && distance >= D.dashMin && distance <= D.dashMax) {
-          // Whirlwind kick: crouch with the warning first (FR-002, FR-003).
+      // Choose the next attack: more hurricane kicks as the fight builds up (FR-002).
+      if (!enemy.plan) enemy.plan = session.rng.next() < difficulty(session).kickChance ? 'kick' : 'punch';
+      const kickReady = enemy.plan === 'kick' && distance >= D.dashMin && distance <= D.dashMax;
+      const punchReady = distance <= D.attackRange;
+      if (lined && canAttack && (kickReady || punchReady) && doneHesitating(session, enemy, end)) {
+        if (kickReady) {
+          // Hurricane kick: crouch first (its wind-up).
+          enemy.plan = null;
+          enemy.hesitateUntil = null;
           setAction(enemy, 'dashWindUp', end, E.dashWindUpMs);
           enemy.special = true;
           emit(session, { type: 'dashStarted', at: end, enemyId: enemy.id });
           emit(session, { type: 'warning', at: end, enemyId: enemy.id, special: true });
           return;
         }
-        if (distance <= D.attackRange) {
-          startWindUp(session, enemy, end);
-          return;
-        }
+        // A punch, or a kick planner caught too close (for example against a wall) punches.
+        startWindUp(session, enemy, end);
+        return;
       }
-      enemy.x = moveToward(enemy.x, standOffX(enemy, player), walk);
+      // A puncher walks in close; a kicker keeps its distance, backing off if need be.
+      const side = Math.sign(enemy.x - player.x) || 1;
+      const targetX =
+        enemy.plan === 'kick'
+          ? clamp(player.x + side * D.kickFrom, floor.left, floor.right)
+          : standOffX(enemy, player);
+      enemy.x = moveToward(enemy.x, targetX, walk);
       enemy.y = moveToward(enemy.y, player.y, walk);
       return;
     }
     case 'windingUp': {
+      if (enemy.feint && end >= enemy.actionStartsAt - EPS) {
+        // A feint: the wind-up, then no punch and no swish. It comes in again at once, so the
+        // real punch may follow straight away.
+        enemy.feint = false;
+        cancelAttack(enemy);
+        emit(session, { type: 'feinted', at: end, enemyId: enemy.id });
+        setAction(enemy, 'approaching', end);
+        return;
+      }
+      announceAction(session, enemy, end, 'punch');
       if (end >= enemy.attackLandsAt - EPS) {
         resolveAttack(session, enemy);
         return;
@@ -187,7 +291,7 @@ function updateEnemy(session, enemy, end, dtMs) {
       return;
     }
     case 'attacking':
-      if (done) setAction(enemy, 'recovering', enemy.actionEndsAt, E.recoverMs);
+      if (done) setAction(enemy, 'recovering', enemy.actionEndsAt, recoverTime(session));
       return;
     case 'recovering':
       if (done) setAction(enemy, 'approaching', enemy.actionEndsAt);
@@ -201,19 +305,25 @@ function updateEnemy(session, enemy, end, dtMs) {
     case 'dashWindUp':
       if (done) {
         // Leap into the spin: it keeps this line and flies to a spot beside where the player
-        // stands now. The hit comes when it lands there.
+        // stands now. The hop is still wind-up, the spin is the action, the landing is the
+        // impact, and the hit comes at the end of the landing.
         const at = enemy.actionEndsAt;
         enemy.lineY = enemy.y;
         enemy.dashDir = Math.sign(dx) || 1;
         enemy.fromX = enemy.x;
         enemy.kickTo = player.x - enemy.dashDir * D.standOff;
-        enemy.attackLandsAt = at + (Math.abs(enemy.kickTo - enemy.x) / E.kickSpeed) * 1000;
+        const arrives = at + (Math.abs(enemy.kickTo - enemy.x) / E.kickSpeed) * 1000;
+        enemy.actionStartsAt = Math.min(at + E.kick.hopMs, arrives);
+        enemy.impactStartsAt = arrives;
+        enemy.attackLandsAt = arrives + E.kick.impactMs * phaseScale(session);
+        enemy.actionAnnounced = false;
         setAction(enemy, 'spinning', at);
       }
       return;
     case 'spinning': {
+      announceAction(session, enemy, end, 'kick');
       enemy.y = enemy.lineY;
-      const flight = enemy.attackLandsAt - enemy.actionStartedAt;
+      const flight = enemy.impactStartsAt - enemy.actionStartedAt;
       const progress = flight > 0 ? Math.min(1, (end - enemy.actionStartedAt) / flight) : 1;
       enemy.x = enemy.fromX + (enemy.kickTo - enemy.fromX) * progress;
       if (end >= enemy.attackLandsAt - EPS) {

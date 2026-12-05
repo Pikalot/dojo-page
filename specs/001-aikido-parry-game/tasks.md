@@ -99,7 +99,7 @@ own.
   data-model.md in one frozen object: `STEP_MS = 1000/60`, stage `960 × 540`, floor band,
   player health `100`, parry window `250` ms and easy `500` ms, perfect zone = middle half of the window (from `0.75 × window` to `0.25 × window` before the
   attack lands), parry cooldown = the window length after every press, stumble `500` ms, strike
-  cooldown `1500` ms, strike delay random `1000` to `2500` ms, distances in stage units (line tolerance `20` up or down, player reach `90`, enemy attack range `80`, dasher dash range `250`
+  cooldown `800` ms (was `1500`), strike delay random `400` to `600` ms (was `1000` to `2500`), distances in stage units (line tolerance `20` up or down, player reach `90`, enemy attack range `80`, dasher dash range `250`
   to `450`, walk speed player `220` and walker `120` per second, dash speed `700` per second,
   strike push-back `60`, throw distance normal `200` and critical `400`, chain knock-down radius `40`, dasher overshoot `150`), dasher recover after overshoot `600` ms, throw `400` ms, player hit `300` ms, walker wind-up `700` ms,
   dasher wind-up `500` ms, dash wind-up `500` ms, down time `1000` ms, pushed back `300` ms,
@@ -179,7 +179,7 @@ early and late and see the stumble and the hit (spec, User Story 1).
     `p < stumbleUntil` is ignored
   - combo: a successful parry against an enemy with `comboArmed` is perfect wherever it falls in
     the window, and is reported with `combo: true`
-  - strike: sets `strikeReadyAt = press + 1500`; a second strike within 1500 ms is ignored; the
+  - strike: sets `strikeReadyAt = press + 800`; a second strike within 800 ms is ignored; the
     parry key still works during the strike cooldown
     - with two enemies in the window, only the one whose attack lands soonest is thrown; with two
     enemies whose `attackLandsAt` is equal, at 50 and 80 units away, the one at 50 is thrown
@@ -193,10 +193,10 @@ early and late and see the stumble and the hit (spec, User Story 1).
   health (30 for the special move that ends a dash); a strike on an `approaching` or `windingUp` enemy removes 1 health, sends it to `pushedBack`
   for 300 ms and sets `comboArmed`; four strikes defeat an enemy (`enemyDefeated` with
   `by: 'strikes'`); only if `delayUsed` is false, it also cancels the wind-up, sets
-  `nextAttackNotBefore` to the strike time plus a seeded random value from 1000 to 2500 ms and
+  `nextAttackNotBefore` to the strike time plus a seeded random value from 400 to 600 ms and
   sets `delayUsed`; a second strike before the enemy attacks doesn't delay it again, and a winding-up enemy with
   `delayUsed` true is pushed back 60 units but keeps its `attackLandsAt`; striking one enemy
-  every 1500 ms for 20 s still lets it attack at least once; a walker starts its wind-up at 80
+  every 800 ms for 20 s still lets it attack at least once; a walker starts its wind-up at 80
   units and not at 81; a dasher starts its dash wind-up only between 250 and 450 units; `delayUsed`
   and `comboArmed` clear when its attack resolves; strikes don't affect enemies that are
   dashing, attacking, recovering, thrown or down; a normal throw lands 200 units away and a critical throw 400; a thrown enemy becomes
@@ -218,7 +218,7 @@ early and late and see the stumble and the hit (spec, User Story 1).
   and `judgeStrike({ at, player, enemies })` returning `{ result: 'ignored'|'struck', enemyId? }`,
   using the "Parry judgment" and "Strike judgment" tables in data-model.md
   ("`t - W <= p <= t`"; perfect when "`t - 0.75W <= p <= t - 0.25W`" or `comboArmed`;
-  `parryReadyAt = p + W` after every non-ignored press; `strikeReadyAt = s + 1500`)
+  `parryReadyAt = p + W` after every non-ignored press; `strikeReadyAt = s + 800`)
 - [X] T023 [P] [US1] Create `frontend/src/game/engine/enemies.js` with the enemy state machine
   from data-model.md (`approaching`, `dashWindUp`, `dashing`, `windingUp`, `attacking`,
   `recovering`, `thrown`, `down`, `pushedBack`, `defeated`), and the fields `nextAttackNotBefore`, `delayUsed` and `comboArmed`, setting `attackLandsAt` when wind-up starts (never before `nextAttackNotBefore`). A strike
@@ -441,7 +441,7 @@ attempts; easy mode doubles the parry window (spec, User Story 4).
 - [ ] T049 [P] [US4] Create `frontend/src/game/hooks/usePreferences.js` with the four keys from
   data-model.md, every access in try/catch
 - [ ] T050 [P] [US4] Create `frontend/src/game/screens/HowToPlay.jsx` and `HowToPlay.css`:
-  keyboard and touch controls table from contracts/ui-contract.md, a drawing of the "!" warning,
+  keyboard and touch controls table from contracts/ui-contract.md, pictures of the wind-up poses (the only warning),
   and plain-language explanations of moving up and down to dodge, the parry window, the perfect parry (press in the
   middle), the cooldowns and the strike + parry combo; Got it button
 - [ ] T051 [P] [US4] Create `frontend/src/game/screens/Menu.jsx` and `Menu.css`: title, Start,

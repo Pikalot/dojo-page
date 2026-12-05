@@ -1,11 +1,13 @@
-"""Turns the hand-made enemy sheet into the game's walker.png and dasher.png.
+"""Turns the hand-made enemy sheet into the game's npc-male.png and npc-female.png.
 
-    python3 scripts/import-npc-sprites.py                 # as drawn: gi and hakama
+    python3 scripts/import-npc-sprites.py                 # gi and a black hakama (the default)
+    python3 scripts/import-npc-sprites.py --pants hakama  # as drawn: the navy hakama
     python3 scripts/import-npc-sprites.py --pants white   # hakama recoloured to white gi trousers
     python3 scripts/import-npc-sprites.py --out DIR       # write somewhere else, e.g. to compare
 
 Source: assets-src/sprites/npc-16-poses.png, two rows of 16 poses on a white background. The top
-row (male) becomes the walker and the bottom row (female) the dasher. For each pose this script:
+row is the male enemy and the bottom row the female enemy; both have the full move set (punch
+and hurricane kick), so both sheets get all 20 game frames. For each pose this script:
 
 1. Removes the background, starting from the edges; the dark outline protects the white gi.
 2. Drops what the game draws itself: the "!!" warning marks above the head and the smoke cloud.
@@ -13,7 +15,9 @@ row (male) becomes the walker and the bottom row (female) the dasher. For each p
 3. Scales every pose by the same amount, so a standing enemy is as tall as a standing player.
 4. Places it in a 320 x 312 frame with the feet on the game's feet point.
 
-STAND-INS until the artist redraws them (see POSES): `caught` reuses the punch pose (arm out, as
+STAND-INS until the artist redraws them (see POSES): `walk1` and `walk2` are the player's walk
+frames with the enemy's head on them (the sheet's two walk poses have the same leg forward and
+still hands), so run import-player-sprites.py first; `caught` reuses the punch pose (arm out, as
 when the wrist is taken); `air1` to `air4` rotate the punch pose through the throw, so the held
 arm keeps reaching out instead of curling into a ball; `pushed` reuses the second alert pose;
 `spinBehind` mirrors `spinFront`; `kickHit` reuses the straight kick. The female row's lying pose has the male's hair in the source.
@@ -21,6 +25,7 @@ arm keeps reaching out instead of curling into a ball; `pushed` reuses the secon
 Requires Pillow.
 """
 import argparse
+import json
 from collections import deque
 from pathlib import Path
 
@@ -37,11 +42,14 @@ FIGURE_HEIGHT = 232        # standing height in sheet pixels, the same as the ma
 # Pose numbers on the sheet, counting from 0, left to right.
 STAND, WALK1, WALK2, PUNCH, ALERT1, ALERT2, TUCK, BALL, LYING, KNEEL, CROUCH, HOP, SPIN1, SPIN2, KICK, LANDS = range(16)
 
-# Game frame -> (pose, how to use it). The walker uses the first 12; the dasher all 20.
+# Game frame -> (pose, how to use it). Both enemies use all of them.
 POSES = {
     'stand': (STAND, None),
     'walk1': (WALK1, None),
-    'walk2': (WALK2, None),
+    # The sheet's two walk poses have the same leg forward and still hands, so both walk
+    # frames are rebuilt from the player's walk frames with this enemy's head (see
+    # walking_like_player).
+    'walk2': (WALK1, None),
     'windup': (ALERT1, None),
     'punch': (PUNCH, None),
     'pushed': (ALERT2, None),
@@ -63,7 +71,8 @@ POSES = {
     # The moment the kick lands: the same straight kick, lifted by the game to head height.
     'kickHit': (KICK, None),
 }
-SHEETS = {'walker': (0, list(POSES)[:12]), 'dasher': (1, list(POSES))}
+# Sheet name -> (row on the source sheet, frames). Game kind npcMale uses npc-male.png, and so on.
+SHEETS = {'npc-male': (0, list(POSES)), 'npc-female': (1, list(POSES))}
 
 
 def remove_background(img):
@@ -193,6 +202,20 @@ def white_trousers(img):
     return img
 
 
+def black_hakama(img):
+    """Recolours the navy hakama to black, keeping its shading and folds, so the enemies are
+    easy to tell from the players (who keep the navy hakama as drawn)."""
+    px = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = px[x, y]
+            if a and b > r + 12 and b > g + 6 and max(r, g, b) < 150:
+                t = min(1.0, max(0.0, ((r + g + b) / 3 - 18) / 40))
+                lo, hi = (14, 14, 18), (66, 66, 74)
+                px[x, y] = tuple(round(lo[i] + (hi[i] - lo[i]) * t) for i in range(3)) + (a,)
+    return img
+
+
 def feet_centre(sprite):
     w, h = sprite.size
     alpha = sprite.split()[3].load()
@@ -200,9 +223,66 @@ def feet_centre(sprite):
     return (min(xs) + max(xs)) / 2 if xs else w / 2
 
 
+# Walking: the sheet's two walk poses have the same leg forward and the hands still, so the
+# enemies walk exactly like the players instead. Each enemy walk frame is the player's walk frame
+# (body, swinging hands, stepping legs) with the enemy's own head on top (cut at the neck), moved
+# to follow the player's head (its bob and lean). The hakama is recoloured afterwards.
+PLAYER_BODY = {'npc-male': 'male', 'npc-female': 'female'}
+NECK = {'npc-male': 165, 'npc-female': 172}   # frame rows: above is head, below is body
+
+
+def player_frame(sheet_key, frame):
+    """A frame from a player sheet already in the game (written by import-player-sprites.py)."""
+    meta = json.loads((OUT / 'sprites.json').read_text())
+    entry = meta['characters'][sheet_key]
+    sheet = Image.open(OUT / entry['image']).convert('RGBA')
+    i = entry['frames'].index(frame)
+    return sheet.crop((i * FW, 0, (i + 1) * FW, FH))
+
+
+def head_marks(img, neck):
+    """The top of the head and the front of the face (furthest-forward opaque pixel above the
+    neck, facing right). The front ignores a ponytail, which hangs behind."""
+    alpha = img.getchannel('A').load()
+    rows = [y for y in range(neck) if any(alpha[x, y] > 128 for x in range(FW))]
+    top = rows[0]
+    face = range(top + (neck - top) // 3, neck)          # below the hair line
+    front = max(x for y in face for x in range(FW) if alpha[x, y] > 128)
+    return top, front
+
+
+def walking_like_player(own_head_frame, name, frame):
+    """The player's walk frame with this enemy's head on it."""
+    neck = NECK[name]
+    body_name = name
+    # The male player's walk2 shows the inner arm twice (a second hand and sleeve in front of the
+    # fist). The female's walk2 is clean, so the male enemy's walk2 is drawn on her body instead.
+    if name == 'npc-male' and frame == 'walk2':
+        body_name = 'npc-female'
+    body_neck = NECK[body_name]
+    body = player_frame(PLAYER_BODY[body_name], frame)
+    head = own_head_frame.crop((0, 0, FW, neck))
+    _, body_front = head_marks(body, body_neck)
+    _, head_front = head_marks(own_head_frame, neck)
+    dx = body_front - head_front
+    if body_name == name:
+        # Follow the player's head: the same bob as the player's walk1 -> this frame.
+        body_top, _ = head_marks(body, neck)
+        ref_top, _ = head_marks(player_frame(PLAYER_BODY[name], 'walk1'), neck)
+        dy = body_top - ref_top
+    else:
+        # Seat the head on the other body's neck.
+        dy = body_neck - neck
+    out = Image.new('RGBA', (FW, FH))
+    out.alpha_composite(body.crop((0, neck + dy, FW, FH)), (0, neck + dy))
+    out.alpha_composite(head, (dx, dy))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--pants', choices=('hakama', 'white'), default='hakama')
+    # Enemies wear a black hakama by default; the players keep the navy one (FR: told apart).
+    ap.add_argument('--pants', choices=('black', 'hakama', 'white'), default='black')
     ap.add_argument('--out', type=Path, default=OUT)
     args = ap.parse_args()
 
@@ -238,9 +318,16 @@ def main():
                 raise SystemExit(f'{name} {frame}: pose does not fit in an {FW} x {FH} frame')
             cell = Image.new('RGBA', (FW, FH))
             cell.alpha_composite(pose, (x, y))
+            if frame == 'walk1':
+                own_head = cell          # the enemy's own walk pose, for its head
+            if frame in ('walk1', 'walk2'):
+                cell = walking_like_player(own_head, name, frame)
+            if args.pants == 'black':
+                # Last, so the walking legs taken from the player frames turn black too.
+                cell = black_hakama(cell)
             out.alpha_composite(cell, (slot * FW, 0))
         out.save(args.out / f'{name}.png', optimize=True)
-    print(f'wrote walker.png and dasher.png ({args.pants}) to', args.out, f'(scale {scale:.3f})')
+    print(f'wrote npc-male.png and npc-female.png ({args.pants}) to', args.out, f'(scale {scale:.3f})')
 
 
 main()

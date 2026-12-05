@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEnemy } from '../engine/enemies.js';
 import { createSession } from '../engine/session.js';
+import { TUNING } from '../engine/tuning.js';
 import { characterScale, drawFrame, enemyFrame, playerFrame } from './draw.js';
 import SPRITES from './sprites/sprites.json';
 
@@ -32,14 +33,21 @@ function sessionWithEveryAction() {
   const session = createSession({ seed: 1 });
   session.time = 1000;
   ENEMY_ACTIONS.forEach((action, i) => {
-    // Only dashers crouch, spin and skid; the rest alternate between the two kinds.
-    const dasherOnly = ['dashWindUp', 'spinning', 'overshoot'].includes(action);
-    const kind = dasherOnly || i % 2 ? 'dasher' : 'walker';
+    // Two enemy types, male and female, with the same moves: alternate between them.
+    const kind = i % 2 ? 'npcFemale' : 'npcMale';
     const enemy = createEnemy({ id: i + 1, kind, x: 100 + i * 80, y: 400 });
     Object.assign(enemy, {
       action, actionStartedAt: 900, critical: true, delayUsed: true, nextAttackNotBefore: 2000,
       dashDir: -1, fromX: 100 + i * 80, toX: 20 + i * 80,
     });
+    // Attack phases, as the engine sets them: a punch (wind-up 450, action 150, impact 100),
+    // or a whirlwind kick (hop 120 of wind-up, then a long spin, then the landing).
+    if (action === 'windingUp') {
+      Object.assign(enemy, { actionStartsAt: 1350, impactStartsAt: 1500, attackLandsAt: 1600 });
+    }
+    if (action === 'spinning') {
+      Object.assign(enemy, { kickTo: 0, actionStartsAt: 1020, impactStartsAt: 1900, attackLandsAt: 2000 });
+    }
     session.enemies.push(enemy);
   });
   return session;
@@ -105,7 +113,8 @@ describe('sprite frames', () => {
     const hit = enemyFrame(kicker, session);
     expect(hit.frame).toBe('kickHit');
     expect(hit.lift).toBe(spinLift);
-    expect(SPRITES.characters.dasher.frames).toContain('kickHit');
+    expect(SPRITES.characters.npcMale.frames).toContain('kickHit');
+    expect(SPRITES.characters.npcFemale.frames).toContain('kickHit');
 
     kicker.action = 'recovering';
     kicker.actionStartedAt = session.time;

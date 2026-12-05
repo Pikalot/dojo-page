@@ -13,6 +13,10 @@ below) on a light checkered background. For each pose this script:
 3. Places it in a 320 x 312 frame with the feet on the game's feet point (see sprites/README.md).
 
 POSES maps each game frame to a pose on the sheet. Requires Pillow.
+
+The male walk2 pose on the sheet shows the inner arm twice (a second hand and sleeve in front of
+the fist), so the male walk2 frame is rebuilt from the female walk2 body, which is clean, with the
+male's own head on it (see male_walk2_from_female).
 """
 from collections import deque
 from pathlib import Path
@@ -150,6 +154,33 @@ def feet_centre(sprite):
     return (min(xs) + max(xs)) / 2 if xs else w / 2
 
 
+# Frame rows: above is the head, below is the body (the female's neck sits a little lower).
+NECK = {'male': 165, 'female': 172}
+
+
+def head_marks(img, neck):
+    """The top of the head and the front of the face (furthest-forward opaque pixel above the
+    neck, facing right). The front ignores a ponytail, which hangs behind."""
+    alpha = img.getchannel('A').load()
+    rows = [y for y in range(neck) if any(alpha[x, y] > 128 for x in range(FW))]
+    top = rows[0]
+    face = range(top + (neck - top) // 3, neck)
+    front = max(x for y in face for x in range(FW) if alpha[x, y] > 128)
+    return top, front
+
+
+def male_walk2_from_female(male_walk1, female_walk2):
+    """The female's walk2 body with the male's head (from his walk1) seated on its neck."""
+    _, body_front = head_marks(female_walk2, NECK['female'])
+    _, head_front = head_marks(male_walk1, NECK['male'])
+    dx = body_front - head_front
+    dy = NECK['female'] - NECK['male']
+    out = Image.new('RGBA', (FW, FH))
+    out.alpha_composite(female_walk2.crop((0, NECK['female'], FW, FH)), (0, NECK['female']))
+    out.alpha_composite(male_walk1.crop((0, 0, FW, NECK['male'])), (dx, dy))
+    return out
+
+
 def main():
     sheet = remove_background(Image.open(SOURCE).convert('RGBA'))
     figures = find_figures(sheet)
@@ -170,9 +201,9 @@ def main():
             # Resize with premultiplied alpha, so edges don't pick up a dark or light fringe.
             shrunk[key, i] = crop.convert('RGBa').resize(size, Image.Resampling.LANCZOS).convert('RGBA')
 
+    cells = {}
     for key in ROWS:
-        out = Image.new('RGBA', (FW * len(POSES), FH))
-        for slot, (frame, (pose, mirror)) in enumerate(POSES.items()):
+        for frame, (pose, mirror) in POSES.items():
             small = shrunk[key, pose]
             if mirror:
                 small = small.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
@@ -183,7 +214,14 @@ def main():
                 raise SystemExit(f'{key} {frame}: pose does not fit in an {FW} x {FH} frame')
             frame_img = Image.new('RGBA', (FW, FH))
             frame_img.alpha_composite(small, (x, y))
-            out.alpha_composite(frame_img, (slot * FW, 0))
+            cells[key, frame] = frame_img
+
+    cells['male', 'walk2'] = male_walk2_from_female(cells['male', 'walk1'], cells['female', 'walk2'])
+
+    for key in ROWS:
+        out = Image.new('RGBA', (FW * len(POSES), FH))
+        for slot, frame in enumerate(POSES):
+            out.alpha_composite(cells[key, frame], (slot * FW, 0))
         out.save(OUT / f'{key}.png', optimize=True)
     print('wrote male.png and female.png to', OUT, f'(scale {scale:.3f})')
 

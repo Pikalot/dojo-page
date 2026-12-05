@@ -116,11 +116,9 @@ export function GameApp() {
     let hits = 0;
     for (const event of events) {
       switch (event.type) {
-        case 'warning':
-          play('warning');
-          break;
-        case 'dashStarted':
-          play('dash');
+        case 'attack':
+          // Each technique's own sound as its action starts; no warning sound (FR-003).
+          play(event.move === 'kick' ? 'whirl' : 'swish');
           break;
         case 'parried':
           play(event.perfect ? 'critical' : 'parry');

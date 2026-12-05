@@ -41,7 +41,7 @@ it to where it was.
 | Strike | J | "Strike" button, bottom right |
 | Pause | Escape or P | Pause button, top right |
 
-- Parry has a cooldown equal to the parry window after every press; strike has a 1.5 s cooldown.
+- Parry has a cooldown equal to the parry window after every press; strike has a 0.8 s cooldown.
   Presses during a cooldown are ignored. On touch, the button dims during its cooldown.
 
 - Touch buttons are at least 56 × 56 CSS pixels and at least 8 px apart.
@@ -52,20 +52,21 @@ it to where it was.
 
 | Event | Visual | Sound |
 |---|---|---|
-| Enemy winding up | The wind-up pose (fist drawn back) and a "!" above it. No glow: players read the attack's phases to time the grab | Short rising tone |
-| Dasher about to dash | Crouches and leaves a line on the floor showing its path | Low whoosh |
+| Enemy winding up | The wind-up pose only (fist drawn back). No "!", glow or other mark: players read the attack's phases to time the grab | none (no warning sound) |
+| Enemy about to hurricane-kick | Crouches low, with dust at its heels (no floor line) | none (no warning sound) |
+| Punch thrown (its action starts) | The punch moving in | A short swish: the punch's own sound, the cue to time a catch by ear |
 | Successful parry | Throw animation | Bright chime |
 | Perfect parry (middle half of the window, or strike + parry combo) | Critical throw: enemy flies twice as far, white flash around both characters ("Combo!" for strike + parry; no caption for a perfect parry); with reduced motion, a steady glow instead of the flash | Deeper two-note gong, different from the normal chime |
 | Strike | Short push animation; the enemy's health pips drop by one; a small clock icon over the enemy when its attack was delayed | Light tap |
 | Missed parry (stumble) | Character wobbles (no caption) | Dull thud |
 | Blocked hit | Character holds a guard, hands up; the attacker bounces off | Short wooden clack |
-| Whirlwind kick | Crouch with "!" and dust, a leap, then a spinning kick with a light whirlwind, landing with a burst | Low whoosh at the crouch, impact on landing |
+| Whirlwind kick | Crouch with dust, a hop, then a spinning kick with a light whirlwind, landing with a burst | A whirl as the spin starts; a thump on landing |
 | Parry or strike pressed during cooldown | Nothing (the press is ignored) | none |
-| Player hit | Health bar shakes (no shake with reduced motion) | Soft bump |
+| Player hit | Health bar shakes (no shake with reduced motion); a hit from behind is critical (double damage) | Soft bump |
 | Enemy defeated | Puff of smoke | Pop |
 | Enemy health | Four small pips above each enemy, emptied one per strike | none |
 | Dodge (attack misses because the player moved off the line) | The attack whiffs past and "Dodged!" appears briefly | Soft swish |
-| Dasher overshoot | The dasher skids past and turns around | Skid |
+| Kick overshoot | The enemy skids past and turns around | Skid |
 
 ## Text
 

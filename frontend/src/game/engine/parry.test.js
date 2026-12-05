@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { judgeParry, judgeStrike } from './parry.js';
+import { TUNING } from './tuning.js';
 
-const T = 10000; // the moment the attack lands
-const W = 250;
+const STRIKE_CD = TUNING.strike.cooldownMs;
+
+// One punch, phase by phase: action from T - 250, impact from T - 100, contact at T.
+const T = 10000;
+const ACTION = T - 250;
+const IMPACT = T - 100;
 
 function makePlayer(over = {}) {
-  return { x: 400, y: 400, parryReadyAt: 0, stumbleUntil: 0, strikeReadyAt: 0, action: 'idle', ...over };
+  return { x: 400, y: 400, facing: 1, parryReadyAt: 0, stumbleUntil: 0, strikeReadyAt: 0, action: 'idle', ...over };
 }
 
 function makeEnemy(over = {}) {
@@ -15,6 +20,8 @@ function makeEnemy(over = {}) {
     y: 400,
     health: 4,
     action: 'windingUp',
+    actionStartsAt: ACTION,
+    impactStartsAt: IMPACT,
     attackLandsAt: T,
     comboArmed: false,
     lastLandedAt: null,
@@ -26,61 +33,53 @@ function parry(at, { player = makePlayer(), enemies = [makeEnemy()], easyMode = 
   return judgeParry({ at, player, enemies, easyMode });
 }
 
-describe('judgeParry: window edges', () => {
-  it('succeeds at the moment the attack lands and at the start of the window', () => {
-    expect(parry(T).result).toBe('success');
-    expect(parry(T - W).result).toBe('success');
-  });
-
-  it('turns an early press into a guard, with no stumble yet (FR-006a)', () => {
-    const early = parry(T - W - 1);
-    expect(early).toMatchObject({ result: 'guard', parryReadyAt: T - W - 1 + W });
+describe('judgeParry: the attack phases (FR-004, FR-005)', () => {
+  it('a press during the wind-up only raises the guard: no catch', () => {
+    const early = parry(ACTION - 1);
+    expect(early).toMatchObject({ result: 'guard' });
     expect(early.stumbleUntil).toBeUndefined();
   });
 
-  it('still stumbles at once on a late press', () => {
+  it('a press during the action, before the impact, is a perfect parry', () => {
+    expect(parry(ACTION)).toMatchObject({ result: 'success', perfect: true, combo: false });
+    expect(parry(IMPACT - 1)).toMatchObject({ result: 'success', perfect: true });
+  });
+
+  it('a press during the impact, up to contact, is a normal throw', () => {
+    expect(parry(IMPACT)).toMatchObject({ result: 'success', perfect: false });
+    expect(parry(T)).toMatchObject({ result: 'success', perfect: false });
+  });
+
+  it('a press just after contact is too late: a stumble', () => {
     const late = parry(T + 1, { enemies: [makeEnemy({ action: 'attacking', lastLandedAt: T })] });
     expect(late).toMatchObject({ result: 'miss', missKind: 'late', stumbleUntil: T + 1 + 500 });
   });
 
-  it('turns a press with no attack anywhere near into a guard', () => {
+  it('a press with no attack anywhere near is a guard', () => {
     expect(parry(T, { enemies: [] })).toMatchObject({ result: 'guard' });
   });
 
-  it('doubles the window in easy mode', () => {
-    expect(parry(T - 500, { easyMode: true }).result).toBe('success');
-    expect(parry(T - 501, { easyMode: true }).result).toBe('guard');
-  });
-
-  it('parries a whirlwind kick in the window before it lands', () => {
-    const spinning = makeEnemy({ action: 'spinning', attackLandsAt: T });
-    expect(parry(T - 100, { enemies: [spinning] }).result).toBe('success');
-    expect(parry(T - 300, { enemies: [spinning] }).result).toBe('guard');
+  it('judges a whirlwind kick the same way: the spin is the action, the landing the impact', () => {
+    const kick = makeEnemy({ action: 'spinning', actionStartsAt: T - 900, impactStartsAt: T - 100, kickTo: 470 });
+    expect(parry(T - 950, { enemies: [kick] }).result).toBe('guard');
+    expect(parry(T - 600, { enemies: [kick] })).toMatchObject({ result: 'success', perfect: true });
+    expect(parry(T - 50, { enemies: [kick] })).toMatchObject({ result: 'success', perfect: false });
   });
 });
 
-describe('judgeParry: perfect zone', () => {
-  it('is perfect in the middle half of the window', () => {
-    expect(parry(T - 187.5)).toMatchObject({ result: 'success', perfect: true, combo: false });
-    expect(parry(T - 62.5)).toMatchObject({ result: 'success', perfect: true });
-  });
-
-  it('is a normal success just outside the middle half', () => {
-    expect(parry(T - 190)).toMatchObject({ result: 'success', perfect: false });
-    expect(parry(T - 60)).toMatchObject({ result: 'success', perfect: false });
-  });
-
-  it('uses the middle half of the longer window in easy mode', () => {
-    expect(parry(T - 375, { easyMode: true }).perfect).toBe(true);
-    expect(parry(T - 125, { easyMode: true }).perfect).toBe(true);
-    expect(parry(T - 380, { easyMode: true }).perfect).toBe(false);
+describe('judgeParry: facing the attacker', () => {
+  it('only catches an attacker the player is facing', () => {
+    expect(parry(ACTION + 10, { player: makePlayer({ facing: -1 }) }).result).toBe('guard');
+    const behind = makeEnemy({ x: 340 });
+    expect(parry(ACTION + 10, { enemies: [behind] }).result).toBe('guard');
+    expect(parry(ACTION + 10, { enemies: [behind], player: makePlayer({ facing: -1 }) }).result).toBe('success');
   });
 });
 
 describe('judgeParry: cooldown and stumble', () => {
-  it('sets parryReadyAt to press + window after every press, hit or miss', () => {
-    expect(parry(T - 100).parryReadyAt).toBe(T - 100 + W);
-    expect(parry(T - 900).parryReadyAt).toBe(T - 900 + W);
+  it('sets parryReadyAt to press + 250 ms after every press (500 ms in easy mode)', () => {
+    expect(parry(T - 100).parryReadyAt).toBe(T - 100 + 250);
+    expect(parry(T - 900).parryReadyAt).toBe(T - 900 + 250);
     expect(parry(T - 100, { easyMode: true }).parryReadyAt).toBe(T - 100 + 500);
   });
 
@@ -100,21 +99,21 @@ describe('judgeParry: cooldown and stumble', () => {
 });
 
 describe('judgeParry: combo', () => {
-  it('is perfect anywhere in the window when the enemy was struck first', () => {
+  it('is perfect in the impact too when the enemy was struck first', () => {
     const result = parry(T - 5, { enemies: [makeEnemy({ comboArmed: true })] });
     expect(result).toMatchObject({ result: 'success', perfect: true, combo: true });
   });
 });
 
 describe('judgeParry: which enemy', () => {
-  it('throws only the enemy whose attack lands soonest', () => {
-    const enemies = [makeEnemy({ id: 1, attackLandsAt: T + 50 }), makeEnemy({ id: 2, attackLandsAt: T })];
-    expect(parry(T - 100, { enemies }).enemyId).toBe(2);
+  it('throws only the enemy whose contact comes soonest', () => {
+    const enemies = [makeEnemy({ id: 1, attackLandsAt: T + 50 }), makeEnemy({ id: 2 })];
+    expect(parry(T - 50, { enemies }).enemyId).toBe(2);
   });
 
-  it('throws the nearest when two attacks land together', () => {
-    const enemies = [makeEnemy({ id: 1, x: 480 }), makeEnemy({ id: 2, x: 350 })];
-    expect(parry(T - 100, { enemies }).enemyId).toBe(2);
+  it('throws the nearest when two contacts come together', () => {
+    const enemies = [makeEnemy({ id: 1, x: 480 }), makeEnemy({ id: 2, x: 450 })];
+    expect(parry(T - 50, { enemies }).enemyId).toBe(2);
   });
 
   it('reaches 90 units across but not 91', () => {
@@ -140,21 +139,22 @@ describe('judgeStrike', () => {
     return judgeStrike({ at, player, enemies });
   }
 
-  it('starts a 1500 ms cooldown', () => {
-    expect(strike(1000)).toMatchObject({ result: 'struck', enemyId: 1, strikeReadyAt: 2500 });
+  it('starts the strike cooldown', () => {
+    expect(strike(1000)).toMatchObject({ result: 'struck', enemyId: 1, strikeReadyAt: 1000 + STRIKE_CD });
   });
 
   it('ignores a second strike inside the cooldown', () => {
-    expect(strike(2000, { player: makePlayer({ strikeReadyAt: 2500 }) }).result).toBe('ignored');
+    const player = makePlayer({ strikeReadyAt: 1000 + STRIKE_CD });
+    expect(strike(1000 + STRIKE_CD - 1, { player }).result).toBe('ignored');
   });
 
   it('leaves the parry available during the strike cooldown', () => {
-    const player = makePlayer({ strikeReadyAt: T + 1500 });
+    const player = makePlayer({ strikeReadyAt: T + STRIKE_CD });
     expect(parry(T, { player }).result).toBe('success');
   });
 
   it('still plays and cools down when nobody is in reach', () => {
-    expect(strike(1000, { enemies: [] })).toMatchObject({ result: 'struck', enemyId: null, strikeReadyAt: 2500 });
+    expect(strike(1000, { enemies: [] })).toMatchObject({ result: 'struck', enemyId: null, strikeReadyAt: 1000 + STRIKE_CD });
   });
 
   it('reaches only 90 across and 20 up or down', () => {
