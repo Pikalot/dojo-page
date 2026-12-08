@@ -107,7 +107,7 @@ right**; the game mirrors frames for characters facing left.
 | Bow (rei) | `bow_1` to `bow_3` | A standing bow from the hips, feet together. Used at the start and at the end of a game |
 | Guard (hold to block) | `block_1` | Open hands raised in front of the face. Must **not** look like a throw |
 | Strike | `strike_windup_1`, `strike_action_1`, `strike_impact_1`, `strike_recover_1` | A short open-hand push (no punching). The player's own attack, same four phases |
-| Throw | `throw_catch_1`, `throw_lead_1` to `throw_lead_2`, `throw_turn_1` to `throw_turn_2`, `throw_drop_1` to `throw_drop_2` | Catch the attacker's arm, lead them up and off balance, turn underneath, bring them down on the far side. About 500 ms in all. See 4.4 |
+| Throw | `throw_catch_1`, `throw_lead_1` to `throw_lead_2`, `throw_turn_1` to `throw_turn_2`, `throw_drop_1` to `throw_drop_2`, `throw_recover_1` | Catch the attacker's arm (hands clearly gripping a wrist, so it can't be mistaken for the block or the strike), lead them up and off balance, turn underneath, bring them down on the far side. About 500 ms in all. See 4.4. Then `throw_recover_1`: rising from the low drop back to guard, eyes on the thrown attacker (zanshin), about 150 ms |
 | Stumble | `stumble_1` to `stumble_2` | After a mistimed parry. Clearly **off balance** (arms out to the sides, one foot lifted, wobbling). Must **not** look like the throw |
 | Hit | `hit_1` | Recoiling from a hit, eyes shut. No injury shown |
 
@@ -136,6 +136,7 @@ The aikidoka's throw frames and the attacker's thrown frames play **at the same 
 | 25 to 50% | `throw_lead_*` | `thrown_1` (rising) |
 | 50 to 75% | `throw_turn_*` (now facing the far side) | `thrown_2` (upside down, above the aikidoka's head) |
 | 75 to 100% | `throw_drop_*` | `thrown_3` to `thrown_4` (coming down on the far side) |
+| After (150 ms) | `throw_recover_1` (back to guard) | `lying_1` |
 
 After a normal throw the attacker lands **right beside** the aikidoka, on the side opposite
 where they attacked from. After a perfect parry they fly on and land 3 to 6 feet away; same

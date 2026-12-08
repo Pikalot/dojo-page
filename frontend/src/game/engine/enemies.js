@@ -147,7 +147,6 @@ function startWindUp(session, enemy, at, { special = false } = {}) {
   // Later in the fight, some punches are feints (no roll while the chance is still 0).
   const { feintChance } = difficulty(session);
   enemy.feint = !special && feintChance > 0 && session.rng.next() < feintChance;
-  emit(session, { type: 'warning', at, enemyId: enemy.id, special });
 }
 
 function cancelAttack(enemy) {
@@ -224,7 +223,9 @@ function defeatOthersOnPath(session, thrown, at) {
 
 function defeat(session, enemy, at, by) {
   cancelAttack(enemy);
-  setAction(enemy, 'defeated', at, E.smokeMs);
+  enemy.defeatedBy = by;
+  // Lies still on the floor for downMs, then vanishes in a puff of smoke over smokeMs.
+  setAction(enemy, 'defeated', at, E.downMs + E.smokeMs);
   session.stats.enemiesDefeated += 1;
   return emit(session, { type: 'enemyDefeated', at, enemyId: enemy.id, by });
 }
@@ -254,7 +255,6 @@ function updateEnemy(session, enemy, end, dtMs) {
           setAction(enemy, 'dashWindUp', end, E.dashWindUpMs);
           enemy.special = true;
           emit(session, { type: 'dashStarted', at: end, enemyId: enemy.id });
-          emit(session, { type: 'warning', at: end, enemyId: enemy.id, special: true });
           return;
         }
         // A punch, or a kick planner caught too close (for example against a wall) punches.

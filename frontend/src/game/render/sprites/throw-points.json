@@ -1,0 +1,75 @@
+{
+  "about": "Throw contact points, in frame pixels (feet point at 144, 296; facing right). 'player' is where the aikidoka's hands grip in each throw frame (measured by hand; the same for male and female). 'npcMale' and 'npcFemale' are [wrist x, wrist y, lowest opaque row] for each thrown frame (written by scripts/import-npc-sprites.py). The game pins the wrist to the grip.",
+  "player": {
+    "grab": [
+      202,
+      190
+    ],
+    "lead": [
+      214,
+      179
+    ],
+    "turn": [
+      153,
+      208
+    ],
+    "follow": [
+      208,
+      248
+    ]
+  },
+  "npcMale": {
+    "caught": [
+      224,
+      193,
+      304
+    ],
+    "air1": [
+      208,
+      239,
+      303
+    ],
+    "air2": [
+      77,
+      190,
+      303
+    ],
+    "air3": [
+      109,
+      128,
+      285
+    ],
+    "air4": [
+      161,
+      112,
+      293
+    ]
+  },
+  "npcFemale": {
+    "caught": [
+      219,
+      196,
+      304
+    ],
+    "air1": [
+      200,
+      245,
+      309
+    ],
+    "air2": [
+      79,
+      180,
+      311
+    ],
+    "air3": [
+      116,
+      127,
+      290
+    ],
+    "air4": [
+      174,
+      117,
+      292
+    ]
+  }
+}

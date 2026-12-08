@@ -211,6 +211,26 @@ describe('hold to block (FR-006a)', () => {
     expect(session.player.health).toBe(TUNING.player.health);
   });
 
+  it('after a throw the player settles back to guard, then stands; moving ends it at once', async () => {
+    const P = TUNING.player;
+    const { session, landsAt } = await windingUp();
+    const at = landsAt - 100;
+    pushInput(session, { type: 'parry', at });
+    pushInput(session, { type: 'parryRelease', at: at + 50 });
+    run(session, at + P.throwMs + 20 - session.time);
+    expect(session.player.action).toBe('settling');
+    run(session, P.settleMs);
+    expect(session.player.action).toBe('idle');
+
+    const again = await windingUp();
+    pushInput(again.session, { type: 'parry', at });
+    pushInput(again.session, { type: 'parryRelease', at: at + 50 });
+    run(again.session, at + P.throwMs + 20 - again.session.time);
+    again.session.player.move = { dx: 1, dy: 0 };
+    run(again.session, STEP_MS * 2);
+    expect(again.session.player.action).toBe('moving');
+  });
+
   it('press early and keep holding until the hit lands: blocked, no damage, no throw, no points', async () => {
     const { session, landsAt } = await windingUp();
     pushInput(session, { type: 'parry', at: landsAt - 400 });

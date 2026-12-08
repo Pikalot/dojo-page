@@ -9,6 +9,7 @@ import maleUrl from './sprites/male.png';
 import npcFemaleUrl from './sprites/npc-female.png';
 import npcMaleUrl from './sprites/npc-male.png';
 import SPRITES from './sprites/sprites.json';
+import THROW_POINTS from './sprites/throw-points.json';
 
 /*
  * Draws one frame of the game. Hit boxes come only from the engine's stage units; drawing
@@ -21,11 +22,27 @@ const SHEET_URLS = { male: maleUrl, female: femaleUrl, npcMale: npcMaleUrl, npcF
 const SCALE = SPRITES.unitsPerPixel;
 const FRAME_W = SPRITES.frameWidth;
 const FRAME_H = SPRITES.frameHeight;
-// About how tall a standing character is, in stage units (for health pips and the warning).
+// About how tall a standing character is, in stage units (for health pips and icons).
 const HEAD_TOP = 178;
 // How high the whirlwind kicker jumps, in stage units: enough for the level kicking foot to reach
 // a standing player's head.
 const KICK_LIFT = 52;
+// Which way a thrown enemy turns over. 'toward': it flips over the held wrist and lands with its
+// head toward the player. 'away' is the old throw (head back, landing head away from the player).
+// Must match the sheets: scripts/import-npc-sprites.py --flip toward|away (the old sheets are
+// kept in assets-src/sprites/backup-flip-head-away/).
+const THROW_FLIP = 'toward';
+// How high a thrown enemy goes at the top of its arc, in stage units: normal throw and perfect
+// (critical) throw. Kept low, so the flip turns over the held wrist instead of flying up.
+// The old values were { normal: 110, critical: 130 }.
+const THROW_LIFT = { normal: 110, critical: 130 };
+// How a normally thrown enemy moves. 'pinned': its held wrist stays in the player's hands every
+// frame (throw-points.json), so it flips over the grip, the hands connected. 'arc': the old
+// flight along an arc of THROW_LIFT, ignoring the hands. A perfect throw always flies the arc.
+const THROW_STYLE = 'pinned';
+// The perfect throw: 'seoi' is ippon seoi nage (turn in, load on the back, throw over the
+// shoulder); 'same' draws it like the normal throw, as before.
+const PERFECT_THROW = 'seoi';
 
 // Characters are drawn at full size on phones and small windows, and a little smaller on large
 // screens (down to 80%), so the dojo can fill a big window without huge characters. Drawing only:
@@ -220,6 +237,7 @@ export function playerFrame(player, time) {
       frame = 'strike';
       break;
     case 'blocking':
+    case 'settling': // the throw's recovery: back on guard (no frame of its own yet)
       frame = 'block';
       break;
     case 'stumbling':
@@ -232,6 +250,16 @@ export function playerFrame(player, time) {
       // Catch and lead facing the attacker, then turn under and bring them down on the far side.
       // (The engine already turned the player to face the far side.)
       const p = 1 - (player.actionEndsAt - time) / P.throwMs;
+      if (player.perfectThrow && PERFECT_THROW === 'seoi') {
+        // Ippon seoi nage: catch facing the attacker, then turn in (back to them), load them
+        // on the back, pull them over the shoulder, and bow forward as they land in front.
+        if (p < 0.2) [frame, facing] = ['grab', -player.facing];
+        else if (p < 0.4) frame = 'turn';
+        else if (p < 0.6) frame = 'seoiLoad';
+        else if (p < 0.8) frame = 'seoiPull';
+        else frame = 'follow';
+        break;
+      }
       if (p < 0.25) [frame, facing] = ['grab', -player.facing];
       else if (p < 0.5) [frame, facing] = ['lead', -player.facing];
       else if (p < 0.75) frame = 'turn';
@@ -314,34 +342,65 @@ export function enemyFrame(enemy, session) {
       ];
       const frame = frames.find(([limit]) => p < limit)[1];
       // Up and over the player's head, then down on the far side.
-      const lift = Math.sin(p * Math.PI) * (enemy.critical ? 130 : 110);
+      const lift = Math.sin(p * Math.PI) * (enemy.critical ? THROW_LIFT.critical : THROW_LIFT.normal);
+      if (THROW_STYLE === 'pinned' && !enemy.critical) {
+        const pinned = pinToGrip(enemy, session, frame, facing);
+        if (pinned) return { frame, facing, ...pinned };
+      }
       return { frame, facing, lift };
     }
-    case 'defeated':
-      return { frame: 'lying', facing: Math.sign(enemy.toX - enemy.fromX) || -towardPlayer };
+    case 'defeated': {
+      const flew = Math.sign(enemy.toX - enemy.fromX) || -towardPlayer;
+      // Thrown 'toward': head toward the player, so the lying pose faces back the way it flew.
+      const headBack = enemy.defeatedBy === 'throw' && THROW_FLIP === 'toward';
+      return { frame: 'lying', facing: headBack ? -flew : flew };
+    }
     default:
       return { frame: 'stand', facing: towardPlayer };
   }
 }
 
+/**
+ * Where to draw a thrown enemy so its held wrist sits in the player's hands: the x of its feet
+ * point and its lift off the floor. Never lower than the floor. Null when either frame has no
+ * contact point (the old arc is used then).
+ */
+function pinToGrip(enemy, session, frame, facing) {
+  const { player, time } = session;
+  const held = playerFrame(player, time);
+  const grip = THROW_POINTS.player[held.frame];
+  const wrist = THROW_POINTS[enemy.kind]?.[frame];
+  if (!grip || !wrist) return null;
+  const k = SCALE * charScale;
+  const gripX = player.x + held.facing * k * (grip[0] - SPRITES.originX);
+  const gripY = player.y + k * (grip[1] - SPRITES.originY);
+  const x = gripX - facing * k * (wrist[0] - SPRITES.originX);
+  // Shoe soles sit 8 px below the feet point: that row is the floor.
+  const floorTop = enemy.y - k * (wrist[2] - SPRITES.originY - 8);
+  const y = Math.min(gripY - k * (wrist[1] - SPRITES.originY), floorTop);
+  return { x, lift: enemy.y - y };
+}
+
 function drawEnemy(ctx, enemy, session, { reducedMotion }) {
   const { time } = session;
   const since = time - enemy.actionStartedAt;
-  const { frame, facing, lift = 0 } = enemyFrame(enemy, session);
+  // `x` is set when a thrown enemy is drawn pinned to the player's hands.
+  const { frame, facing, lift = 0, x = enemy.x } = enemyFrame(enemy, session);
 
   if (enemy.action === 'defeated') {
-    const progress = Math.min(1, since / E.smokeMs);
+    // Down on the floor for downMs, then the smoke.
+    const progress = Math.min(1, Math.max(0, (since - E.downMs) / E.smokeMs));
     shadow(ctx, enemy.x, enemy.y, 36);
     sprite(ctx, enemy.kind, frame, enemy.x, enemy.y, { facing, alpha: 1 - progress });
-    smoke(ctx, enemy.x, enemy.y, progress);
+    if (since >= E.downMs) smoke(ctx, enemy.x, enemy.y, progress);
     return;
   }
 
-  // No drawn warning (no glow, "!" or floor line): the wind-up pose itself is the visual
-  // warning, with the warning sound (FR-003). Players read the attack's phases to time the grab.
+  // No warning of any kind (no glow, "!", floor line or sound): players read the wind-up pose
+  // and hear the technique's own sound as its action starts (FR-003).
   if (enemy.action === 'thrown' && enemy.critical) {
     const flash = reducedMotion ? 0.35 : Math.max(0, 0.8 - since / E.thrownFlightMs);
-    glow(ctx, enemy.x, enemy.y - lift, COLORS.flash, flash);
+    glow(ctx, x, enemy.y - lift, COLORS.flash, flash);
   }
 
   // A swish where a dodged attack passed (FR-001a).
@@ -356,8 +415,8 @@ function drawEnemy(ctx, enemy, session, { reducedMotion }) {
     ctx.restore();
   }
 
-  shadow(ctx, enemy.x, enemy.y, lift > 0 ? 24 : 30);
-  sprite(ctx, enemy.kind, frame, enemy.x, enemy.y, { facing, lift });
+  shadow(ctx, x, enemy.y, lift > 0 ? 24 : 30);
+  sprite(ctx, enemy.kind, frame, x, enemy.y, { facing, lift });
 
   if (enemy.action !== 'thrown') healthPips(ctx, enemy);
   if (enemy.delayUsed && enemy.nextAttackNotBefore > time) clockIcon(ctx, enemy.x + 34, enemy.y - HEAD_TOP * charScale - 8);

@@ -33,6 +33,8 @@ export function createSession({ seed = 1, easyMode = false } = {}) {
       stumbleUntil: 0,
       parryReadyAt: 0,
       strikeReadyAt: 0,
+      // True while the throw in progress is a perfect one (drawn as ippon seoi nage).
+      perfectThrow: false,
       // While the parry key is held (hold to block, FR-006a).
       guard: null,
     },
@@ -140,6 +142,7 @@ function applyParry(session, at) {
   // The throw turns the player round: they finish facing where the attacker lands.
   player.facing = -player.facing;
   player.action = 'throwing';
+  player.perfectThrow = Boolean(judgment.perfect);
   player.actionEndsAt = at + P.throwMs;
   const { stats } = session;
   stats.throws += 1;
@@ -160,7 +163,7 @@ function stumble(session, at, until, kind) {
   emit(session, { type: 'missedParry', at, kind });
 }
 
-// Enemies showing their warning: an attack is on its way.
+// Enemies winding up or attacking: an attack is on its way.
 const INCOMING = new Set(['windingUp', 'dashWindUp', 'spinning']);
 
 /** Is an attack on its way toward the player's line? */
@@ -222,11 +225,17 @@ function movePlayer(session, dtMs) {
   player.x = clamp(player.x + (dx / length) * distance, floor.left, floor.right);
   player.y = clamp(player.y + (dy / length) * distance, floor.top, floor.bottom);
   if (dx && player.action !== 'striking') player.facing = dx;
-  if (player.action === 'idle') player.action = 'moving';
+  if (player.action === 'idle' || player.action === 'settling') player.action = 'moving';
 }
 
 function endPlayerActions(player, end) {
-  const timed = ['throwing', 'stumbling', 'hit', 'striking'];
+  if (player.action === 'throwing' && !player.guard && end >= player.actionEndsAt - EPS) {
+    // The throw's recovery: back to guard before standing (zanshin).
+    player.action = 'settling';
+    player.actionEndsAt += P.settleMs;
+    return;
+  }
+  const timed = ['throwing', 'settling', 'stumbling', 'hit', 'striking'];
   if (timed.includes(player.action) && end >= player.actionEndsAt - EPS) {
     // Still holding the parry key: back into the guard.
     player.action = player.guard ? 'blocking' : 'idle';

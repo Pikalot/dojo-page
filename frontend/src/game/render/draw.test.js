@@ -4,6 +4,7 @@ import { createSession } from '../engine/session.js';
 import { TUNING } from '../engine/tuning.js';
 import { characterScale, drawFrame, enemyFrame, playerFrame } from './draw.js';
 import SPRITES from './sprites/sprites.json';
+import THROW_POINTS from './sprites/throw-points.json';
 
 /** A stand-in 2D context that accepts every call and remembers the transform. */
 function fakeContext(width = 1280, height = 720) {
@@ -27,7 +28,7 @@ function fakeContext(width = 1280, height = 720) {
 const ENEMY_ACTIONS = ['approaching', 'windingUp', 'attacking', 'recovering', 'pushedBack',
   'dashWindUp', 'spinning', 'overshoot', 'thrown', 'defeated'];
 const PLAYER_ACTIONS = ['idle', 'moving', 'entering', 'bowing', 'striking', 'blocking',
-  'stumbling', 'hit', 'throwing'];
+  'stumbling', 'hit', 'throwing', 'settling'];
 
 function sessionWithEveryAction() {
   const session = createSession({ seed: 1 });
@@ -69,12 +70,25 @@ describe('sprite frames', () => {
   it('every player action shows a frame that exists on both aikidoka sheets', () => {
     const player = createSession({ seed: 1 }).player;
     for (const action of PLAYER_ACTIONS) {
-      for (let t = 0; t < 500; t += 25) {
-        const { frame } = playerFrame({ ...player, action, actionEndsAt: 500 }, t);
-        expect(SPRITES.characters.male.frames, action).toContain(frame);
-        expect(SPRITES.characters.female.frames, action).toContain(frame);
+      for (const perfectThrow of [false, true]) {
+        for (let t = 0; t < 500; t += 25) {
+          const { frame } = playerFrame({ ...player, action, perfectThrow, actionEndsAt: 500 }, t);
+          expect(SPRITES.characters.male.frames, action).toContain(frame);
+          expect(SPRITES.characters.female.frames, action).toContain(frame);
+        }
       }
     }
+  });
+
+  it('a perfect throw is ippon seoi nage: catch, turn in, load, pull over the shoulder, bow', () => {
+    const player = { ...createSession({ seed: 1 }).player, action: 'throwing', perfectThrow: true, facing: -1 };
+    const ends = TUNING.player.throwMs;
+    const seen = [];
+    for (let t = 0; t < ends; t += 10) {
+      const { frame, facing } = playerFrame({ ...player, actionEndsAt: ends }, t);
+      if (seen.at(-1)?.[0] !== frame) seen.push([frame, facing]);
+    }
+    expect(seen).toEqual([['grab', 1], ['turn', -1], ['seoiLoad', -1], ['seoiPull', -1], ['follow', -1]]);
   });
 
   it('the whirlwind kick hops, then loops through four spin frames', () => {
@@ -130,6 +144,51 @@ describe('sprite frames', () => {
     expect(enemyFrame(thrown, session).lift).toBeGreaterThan(100);
     session.time = 900 + 495;
     expect(enemyFrame(thrown, session).lift).toBeLessThan(10);
+  });
+});
+
+describe('the throw, hands connected', () => {
+  const K = SPRITES.unitsPerPixel;
+  function throwing() {
+    const session = createSession({ seed: 1 });
+    const { player } = session;
+    // Thrown from the right; the throw has turned the player to face the far side (left).
+    Object.assign(player, { x: 400, y: 400, facing: -1, action: 'throwing', actionEndsAt: 1000 + TUNING.player.throwMs });
+    const enemy = createEnemy({ id: 1, kind: 'npcFemale', x: 460, y: 400 });
+    Object.assign(enemy, { action: 'thrown', actionStartedAt: 1000, critical: false, fromX: 460, toX: 355, fromY: 400, toY: 400 });
+    session.enemies.push(enemy);
+    return { session, player, enemy };
+  }
+  const where = ({ x, y, facing }, point) => [x + facing * K * (point[0] - SPRITES.originX), y + K * (point[1] - SPRITES.originY)];
+
+  it('every throw frame on every sheet has its contact point', () => {
+    for (const frame of ['grab', 'lead', 'turn', 'follow']) expect(THROW_POINTS.player[frame]).toHaveLength(2);
+    for (const kind of ['npcMale', 'npcFemale']) {
+      for (const frame of ['caught', 'air1', 'air2', 'air3', 'air4']) expect(THROW_POINTS[kind][frame]).toHaveLength(3);
+    }
+  });
+
+  it('a normal throw keeps the held wrist in the player\'s hands', () => {
+    const { session, player, enemy } = throwing();
+    for (const t of [1050, 1150]) {
+      session.time = t;
+      const held = playerFrame(player, t);
+      const e = enemyFrame(enemy, session);
+      const wrist = where({ x: e.x, y: enemy.y - e.lift, facing: e.facing }, THROW_POINTS.npcFemale[e.frame]);
+      const grip = where({ ...player, facing: held.facing }, THROW_POINTS.player[held.frame]);
+      expect(wrist[0]).toBeCloseTo(grip[0], 6);
+      expect(wrist[1]).toBeCloseTo(grip[1], 6);
+    }
+  });
+
+  it('a thrown enemy is never drawn through the floor', () => {
+    const { session, enemy } = throwing();
+    for (let t = 1000; t < 1500; t += 10) {
+      session.time = t;
+      const e = enemyFrame(enemy, session);
+      const lowest = THROW_POINTS.npcFemale[e.frame][2];
+      expect(enemy.y - e.lift + K * (lowest - SPRITES.originY - 8)).toBeLessThanOrEqual(enemy.y + 1e-9);
+    }
   });
 });
 

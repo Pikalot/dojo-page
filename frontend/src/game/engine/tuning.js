@@ -14,6 +14,9 @@ export const TUNING = Object.freeze({
     health: 20,
     speed: 220, // per second
     throwMs: 500, // can't be hit while throwing (as long as the thrown enemy's flight)
+    // After the throw: rising back to guard (zanshin). Looks only: the player can be hit, and
+    // moving, striking or parrying ends it at once.
+    settleMs: 150,
     hitMs: 300,
     strikeMs: 200,
   }),
@@ -84,6 +87,7 @@ export const TUNING = Object.freeze({
     }),
     criticalMultiplier: 2,
     thrownFlightMs: 500,
+    // A defeated enemy lies still this long, then fades into smoke over smokeMs.
     downMs: 1000,
     smokeMs: 400,
   }),

@@ -17,11 +17,15 @@ POSES maps each game frame to a pose on the sheet. Requires Pillow.
 The male walk2 pose on the sheet shows the inner arm twice (a second hand and sleeve in front of
 the fist), so the male walk2 frame is rebuilt from the female walk2 body, which is clean, with the
 male's own head on it (see male_walk2_from_female).
+
+STAND-INS for the perfect-parry throw (ippon seoi nage) until the artist draws them: `seoiLoad`
+and `seoiPull` are the guard pose with the upper body leaning forward (15 and 25 degrees) over
+slightly bent knees (see lean_forward). They are added after the sheet's own frames.
 """
 from collections import deque
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'assets-src' / 'sprites' / 'players-24-poses.png'
@@ -181,6 +185,57 @@ def male_walk2_from_female(male_walk1, female_walk2):
     return out
 
 
+# Frames made from other frames, added after POSES: name -> (from frame, lean in degrees, knees).
+DERIVED = {
+    'seoiLoad': ('block', 15, 0.88),
+    'seoiPull': ('block', 25, 0.88),
+}
+
+
+def is_hakama(p):
+    r, g, b, a = p
+    return a > 200 and b > 70 and r < 70 and g < 80 and b - r > 30
+
+
+def lean_forward(cell, degrees, knees):
+    """The upper body leans forward by `degrees` around the hip, over legs squashed to `knees`
+    of their height (bent knees). The hakama's top edge is the waist; a low hand in front of it
+    goes with the upper body. The upper body reaches a little below the waist, under the legs,
+    so no gap opens at the back."""
+    px = cell.load()
+
+    def hakama_row(y):
+        xs = [x for x in range(FW) if is_hakama(px[x, y])]
+        return (min(xs), max(xs), len(xs)) if xs else None
+
+    waist = next(y for y in range(FH) if (row := hakama_row(y)) and row[2] > 40)
+    left, right, _ = hakama_row(waist)
+    hip = round((left + right) / 2)
+    sole = cell.getbbox()[3]
+    alpha = cell.getchannel('A')
+    fist = (right + 4, waist, FW, waist + 40)
+    legs_mask = Image.new('L', (FW, FH))
+    draw = ImageDraw.Draw(legs_mask)
+    draw.rectangle((0, waist, FW, FH), fill=255)
+    draw.rectangle(fist, fill=0)
+    upper_mask = Image.new('L', (FW, FH))
+    draw = ImageDraw.Draw(upper_mask)
+    draw.rectangle((0, 0, FW, waist + 22), fill=255)
+    draw.rectangle(fist, fill=255)
+    legs = Image.new('RGBA', (FW, FH))
+    legs.paste(cell, mask=ImageChops.multiply(alpha, legs_mask))
+    upper = Image.new('RGBA', (FW, FH))
+    upper.paste(cell, mask=ImageChops.multiply(alpha, upper_mask))
+    legs = legs.crop((0, waist, FW, sole))
+    height = round(legs.height * knees)
+    legs = legs.convert('RGBa').resize((FW, height), Image.Resampling.LANCZOS).convert('RGBA')
+    upper = upper.convert('RGBa').rotate(-degrees, resample=Image.Resampling.BICUBIC, center=(hip, waist)).convert('RGBA')
+    out = Image.new('RGBA', (FW, FH))
+    out.alpha_composite(upper, (0, (sole - waist) - height))
+    out.alpha_composite(legs, (0, sole - height))
+    return out
+
+
 def main():
     sheet = remove_background(Image.open(SOURCE).convert('RGBA'))
     figures = find_figures(sheet)
@@ -217,10 +272,14 @@ def main():
             cells[key, frame] = frame_img
 
     cells['male', 'walk2'] = male_walk2_from_female(cells['male', 'walk1'], cells['female', 'walk2'])
-
     for key in ROWS:
-        out = Image.new('RGBA', (FW * len(POSES), FH))
-        for slot, frame in enumerate(POSES):
+        for frame, (source, degrees, knees) in DERIVED.items():
+            cells[key, frame] = lean_forward(cells[key, source], degrees, knees)
+
+    frames = list(POSES) + list(DERIVED)
+    for key in ROWS:
+        out = Image.new('RGBA', (FW * len(frames), FH))
+        for slot, frame in enumerate(frames):
             out.alpha_composite(cells[key, frame], (slot * FW, 0))
         out.save(OUT / f'{key}.png', optimize=True)
     print('wrote male.png and female.png to', OUT, f'(scale {scale:.3f})')

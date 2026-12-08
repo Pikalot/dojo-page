@@ -19,7 +19,9 @@
         "turn",
         "follow",
         "stumble",
-        "hit"
+        "hit",
+        "seoiLoad",
+        "seoiPull"
       ],
       "smooth": true
     },
@@ -37,7 +39,9 @@
         "turn",
         "follow",
         "stumble",
-        "hit"
+        "hit",
+        "seoiLoad",
+        "seoiPull"
       ],
       "smooth": true
     },

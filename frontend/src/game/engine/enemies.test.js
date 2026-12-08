@@ -45,9 +45,9 @@ describe('walking and winding up', () => {
     expect(first(session).action).toBe('approaching');
   });
 
-  it('a punching enemy winds up at 80 units, not at 81, and warns', () => {
+  it('a punching enemy winds up at 80 units, not at 81, with no warning', () => {
     const at80 = arena([{ x: 480 }]);
-    expect(types(run(at80, STEP_MS))).toContain('warning');
+    expect(types(run(at80, STEP_MS))).not.toContain('warning');
     expect(first(at80).action).toBe('windingUp');
 
     const at81 = arena([{ x: 481 }]);
@@ -146,7 +146,7 @@ describe('dodging (FR-001a)', () => {
 describe('the hurricane kick', () => {
   const { kickSpeed } = TUNING.enemy;
 
-  it('starts its crouch only between 250 and 450 units, with a special warning', () => {
+  it('starts its crouch only between 250 and 450 units, with no warning', () => {
     const near = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 249 }]);
     run(near, STEP_MS);
     expect(first(near).action).toBe('approaching');
@@ -154,7 +154,7 @@ describe('the hurricane kick', () => {
     const inside = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 450 }]);
     const events = run(inside, STEP_MS);
     expect(types(events)).toContain('dashStarted');
-    expect(events.find((e) => e.type === 'warning')).toMatchObject({ special: true });
+    expect(types(events)).not.toContain('warning');
     expect(first(inside).action).toBe('dashWindUp');
 
     const far = arena([{ kind: 'npcFemale', plan: 'kick', x: 400 + 451 }]);
@@ -309,7 +309,10 @@ describe('throws and knock-downs', () => {
     expect(first(session).action).toBe('defeated');
     expect(first(session).x).toBe(400 - TUNING.distance.throwBeside);
     expect(events.find((e) => e.type === 'enemyDefeated')).toMatchObject({ by: 'throw' });
-    run(session, 400 + STEP_MS);
+    // It lies still for downMs, then fades into smoke over smokeMs, then it's gone.
+    run(session, TUNING.enemy.downMs - STEP_MS);
+    expect(session.enemies).toHaveLength(1);
+    run(session, TUNING.enemy.smokeMs + 2 * STEP_MS);
     expect(session.enemies).toHaveLength(0);
   });
 

@@ -22,7 +22,7 @@ it to where it was.
 | Loading | Before the game's code has started | "Loading the game…" (static text in `game/index.html`, replaced when the app starts) | none |
 | Error | The game can't start (no canvas support) or crashes | "The game couldn't start. Try reloading, or go back to the dojo website." | Reload, Back to the dojo website |
 | Menu | Page opens (after How to play on first visit) | Title, choice of male or female aikidoka, Easy mode switch, Sound switch, language toggle | Start, How to play, Back to the dojo website |
-| How to play | First visit, or from Menu or Pause | Controls for keyboard and touch, picture of the warning, explanation of the parry window | Got it (returns to where it was opened from) |
+| How to play | First visit, or from Menu or Pause | Controls for keyboard and touch, picture of the wind-up pose (the only tell), explanation of the parry window | Got it (returns to where it was opened from) |
 | Playing | Game running | Canvas; HUD with health bar, wave "Wave 2 of 5", score; touch controls on touch devices | Pause |
 | Wave intro | Before each wave | "Wave N" over the field, announced to screen readers | none (2 s) |
 | Paused | Escape, Pause button, tab hidden, window blur | "Paused" | Resume, How to play, Quit to menu |

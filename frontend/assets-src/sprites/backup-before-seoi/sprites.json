@@ -1,0 +1,95 @@
+{
+  "frameWidth": 320,
+  "frameHeight": 312,
+  "originX": 144,
+  "originY": 296,
+  "unitsPerPixel": 0.75,
+  "characters": {
+    "male": {
+      "image": "male.png",
+      "frames": [
+        "stand",
+        "walk1",
+        "walk2",
+        "bow",
+        "strike",
+        "block",
+        "grab",
+        "lead",
+        "turn",
+        "follow",
+        "stumble",
+        "hit"
+      ],
+      "smooth": true
+    },
+    "female": {
+      "image": "female.png",
+      "frames": [
+        "stand",
+        "walk1",
+        "walk2",
+        "bow",
+        "strike",
+        "block",
+        "grab",
+        "lead",
+        "turn",
+        "follow",
+        "stumble",
+        "hit"
+      ],
+      "smooth": true
+    },
+    "npcMale": {
+      "image": "npc-male.png",
+      "frames": [
+        "stand",
+        "walk1",
+        "walk2",
+        "windup",
+        "punch",
+        "pushed",
+        "caught",
+        "air1",
+        "air2",
+        "air3",
+        "air4",
+        "lying",
+        "crouch",
+        "hop",
+        "spinFront",
+        "spinToward",
+        "spinBehind",
+        "spinAway",
+        "lands",
+        "kickHit"
+      ]
+    },
+    "npcFemale": {
+      "image": "npc-female.png",
+      "frames": [
+        "stand",
+        "walk1",
+        "walk2",
+        "windup",
+        "punch",
+        "pushed",
+        "caught",
+        "air1",
+        "air2",
+        "air3",
+        "air4",
+        "lying",
+        "crouch",
+        "hop",
+        "spinFront",
+        "spinToward",
+        "spinBehind",
+        "spinAway",
+        "lands",
+        "kickHit"
+      ]
+    }
+  }
+}

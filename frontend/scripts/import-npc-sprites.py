@@ -4,6 +4,7 @@
     python3 scripts/import-npc-sprites.py --pants hakama  # as drawn: the navy hakama
     python3 scripts/import-npc-sprites.py --pants white   # hakama recoloured to white gi trousers
     python3 scripts/import-npc-sprites.py --out DIR       # write somewhere else, e.g. to compare
+    python3 scripts/import-npc-sprites.py --flip away     # the old throw: lands head away from the player
 
 Source: assets-src/sprites/npc-16-poses.png, two rows of 16 poses on a white background. The top
 row is the male enemy and the bottom row the female enemy; both have the full move set (punch
@@ -29,7 +30,7 @@ import json
 from collections import deque
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'assets-src' / 'sprites' / 'npc-16-poses.png'
@@ -54,6 +55,9 @@ POSES = {
     'punch': (PUNCH, None),
     'pushed': (ALERT2, None),
     'caught': (PUNCH, None),
+    # Angles for --flip away (the old throw: head back, under, landing head away from the
+    # player). The default, --flip toward, turns the other way (the angles negated): the body
+    # flips over the held wrist and lands head toward the player.
     'air1': (PUNCH, ('rotate', 50)),
     'air2': (PUNCH, ('rotate', 180)),
     'air3': (PUNCH, ('rotate', 250)),
@@ -279,11 +283,47 @@ def walking_like_player(own_head_frame, name, frame):
     return out
 
 
+# The thrown frames: where the held wrist ends up in each, written to throw-points.json so the
+# game can pin it to the player's grip (draw.js, THROW_STYLE 'pinned').
+WRIST_FRAMES = ('caught', 'air1', 'air2', 'air3', 'air4')
+GAME_KEYS = {'npc-male': 'npcMale', 'npc-female': 'npcFemale'}
+
+
+def fist_marker(pose):
+    """A mask the size of the punch pose with a dot on the fist (the furthest-forward opaque
+    pixels, facing right). It goes through the same resize, rotation and placing as the pose,
+    so the dot shows where the wrist lands in the frame."""
+    alpha = pose.getchannel('A').load()
+    cols = [x for x in range(pose.width) if any(alpha[x, y] > 128 for y in range(pose.height))]
+    front = cols[-1]
+    pts = [(x, y) for x in range(front - 24, front + 1) for y in range(pose.height) if alpha[x, y] > 128]
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    marker = Image.new('L', pose.size)
+    ImageDraw.Draw(marker).ellipse((cx - 6, cy - 6, cx + 6, cy + 6), fill=255)
+    return marker
+
+
+def centroid(mask):
+    px = mask.load()
+    total = sx = sy = 0
+    for y in range(mask.height):
+        for x in range(mask.width):
+            v = px[x, y]
+            if v:
+                total += v
+                sx += v * x
+                sy += v * y
+    return [round(sx / total), round(sy / total)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     # Enemies wear a black hakama by default; the players keep the navy one (FR: told apart).
     ap.add_argument('--pants', choices=('black', 'hakama', 'white'), default='black')
     ap.add_argument('--out', type=Path, default=OUT)
+    # Must match THROW_FLIP in src/game/render/draw.js.
+    ap.add_argument('--flip', choices=('toward', 'away'), default='toward')
     args = ap.parse_args()
 
     sheet = remove_background(Image.open(SOURCE).convert('RGBA'))
@@ -291,6 +331,7 @@ def main():
     scale = FIGURE_HEIGHT / rows[0][STAND].height
     args.out.mkdir(parents=True, exist_ok=True)
 
+    wrists = {}
     for name, (row, frames) in SHEETS.items():
         out = Image.new('RGBA', (FW * len(frames), FH))
         for slot, frame in enumerate(frames):
@@ -298,15 +339,22 @@ def main():
             pose = rows[row][pose_no].copy()
             if args.pants == 'white':
                 pose = white_trousers(pose)
+            marker = fist_marker(pose) if frame in WRIST_FRAMES else None
             size = (round(pose.width * scale), round(pose.height * scale))
             pose = pose.convert('RGBa').resize(size, Image.Resampling.LANCZOS).convert('RGBA')
+            if marker:
+                marker = marker.resize(size, Image.Resampling.BILINEAR)
             if how and how[0] == 'mirror':
                 pose = pose.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             if how and how[0] == 'rotate':
                 # Thrown: turn the whole body around its middle, held arm leading. The game moves
                 # the frame along the throw's arc, so it's centred on the body, not the feet.
-                pose = pose.convert('RGBa').rotate(how[1], resample=Image.Resampling.BICUBIC, expand=True).convert('RGBA')
-                pose = pose.crop(pose.getbbox())
+                angle = how[1] if args.flip == 'away' else -how[1]
+                pose = pose.convert('RGBa').rotate(angle, resample=Image.Resampling.BICUBIC, expand=True).convert('RGBA')
+                box = pose.getbbox()
+                pose = pose.crop(box)
+                if marker:
+                    marker = marker.rotate(angle, resample=Image.Resampling.BILINEAR, expand=True).crop(box)
                 x = round(ORIGIN_X - pose.width / 2)
                 y = round(ORIGIN_Y - FIGURE_HEIGHT * 0.45 - pose.height / 2)
             else:
@@ -318,6 +366,11 @@ def main():
                 raise SystemExit(f'{name} {frame}: pose does not fit in an {FW} x {FH} frame')
             cell = Image.new('RGBA', (FW, FH))
             cell.alpha_composite(pose, (x, y))
+            if marker:
+                placed = Image.new('L', (FW, FH))
+                placed.paste(marker, (x, y))
+                # [wrist x, wrist y, lowest opaque row]: the game keeps that row above the floor.
+                wrists.setdefault(GAME_KEYS[name], {})[frame] = centroid(placed) + [cell.getbbox()[3] - 1]
             if frame == 'walk1':
                 own_head = cell          # the enemy's own walk pose, for its head
             if frame in ('walk1', 'walk2'):
@@ -328,6 +381,14 @@ def main():
             out.alpha_composite(cell, (slot * FW, 0))
         out.save(args.out / f'{name}.png', optimize=True)
     print(f'wrote npc-male.png and npc-female.png ({args.pants}) to', args.out, f'(scale {scale:.3f})')
+
+    # The enemies' wrist points; the players' grip points in the same file are measured by hand
+    # and kept as they are.
+    points_file = args.out / 'throw-points.json'
+    points = json.loads(points_file.read_text()) if points_file.exists() else {}
+    points.update(wrists)
+    points_file.write_text(json.dumps(points, indent=2) + '\n')
+    print('wrote the wrist points to', points_file)
 
 
 main()

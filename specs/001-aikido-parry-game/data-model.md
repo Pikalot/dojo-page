@@ -106,8 +106,9 @@ windingUp ──struck, delayUsed true──▶ stays windingUp, pushed back 60 
    every strike sets comboArmed)
 ```
 
-- `windingUp` (the punch) lasts 700 ms (wind-up 450, action 150, impact 100). The warning cue starts when
-  it starts (FR-003). For the whirlwind kick the warning starts with `dashWindUp`, and the
+- `windingUp` (the punch) lasts 700 ms (wind-up 450, action 150, impact 100). There is no warning cue
+  (FR-003): the wind-up pose is the tell, and the technique's sound plays as its action starts.
+  For the whirlwind kick the wind-up is `dashWindUp` (the crouch) and the hop, and the
   parry window ends at `attackLandsAt`, the landing.
 - `attacking`: if the player wasn't parrying successfully, they lose 1 to 2 health (punch) or
   3 to 6 (hurricane kick, the **special move**), doubled when the hit lands on their back; an
@@ -217,7 +218,7 @@ Discarded when the player leaves or presses "Play again" (FR-019).
 
 Emitted by the engine each step so the UI can react without reading engine internals.
 
-`waveStarted(n)`, `warning(enemyId)`, `parried(enemyId, { perfect, combo })`,
+`waveStarted(n)`, `parried(enemyId, { perfect, combo })`,
 `missedParry(early | late)`, `struck(enemyId | null, { delayed })`, `playerHit(amount, special)`,
 `attack(enemyId, move: 'punch' | 'kick')` (an attack's action starts; plays its sound), `dodged(enemyId)`, `blocked(enemyId)`, `dashStarted(enemyId)`, `overshoot(enemyId)`, `enemyDefeated(enemyId, by: 'throw' | 'strikes' | 'thrownInto')`,
 `fightStarted`, `gameWon`, `gameLost`.
