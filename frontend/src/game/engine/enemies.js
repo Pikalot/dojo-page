@@ -36,6 +36,8 @@ export function createEnemy({ id, kind, x, y, now = 0 }) {
     nextAttackNotBefore: 0,
     delayUsed: false,
     comboArmed: false,
+    // Walking round the player to attack from behind: { side, dy, until }, or null.
+    route: null,
     // In range, it won't attack before this time (a random hesitation); null until rolled.
     hesitateUntil: null,
     // True when the punch being wound up is a feint: no punch follows.
@@ -84,6 +86,7 @@ export function difficulty(session) {
   return {
     progress,
     kickChance: lerp(DIF.kickChance),
+    flankChance: lerp(DIF.flankChance),
     feintChance: lerp(DIF.feintChance),
     onScreen: Math.min(DIF.maxOnScreen, Math.round(lerp(DIF.onScreen))),
     spawnGapMs: lerp(DIF.spawnGapMs),
@@ -154,6 +157,42 @@ function cancelAttack(enemy) {
   enemy.actionStartsAt = null;
   enemy.impactStartsAt = null;
   enemy.special = false;
+}
+
+/**
+ * Sometimes a puncher in front of the player decides to walk round and attack from behind
+ * (a hit on the back is critical and can't be blocked). More often as the fight builds up.
+ */
+function planRoute(session, enemy, end) {
+  const { player } = session;
+  const inFront = Math.sign(enemy.x - player.x) === player.facing;
+  if (enemy.plan !== 'punch' || !inFront) return;
+  if (session.rng.next() >= difficulty(session).flankChance) return;
+  // Go round above or below the player's line, wherever there's room (either, at random).
+  const up = player.y - D.flankDetour >= floor.top;
+  const down = player.y + D.flankDetour <= floor.bottom;
+  const dy = (up && down ? session.rng.next() < 0.5 : up) ? -D.flankDetour : D.flankDetour;
+  enemy.route = { side: -player.facing, dy, until: end + D.flankMaxMs };
+}
+
+/**
+ * Walks the route round the player: off their line first, then across behind them. Returns
+ * true while still walking it; once behind them (or after flankMaxMs) it comes in as usual.
+ */
+function followRoute(session, enemy, end, walk) {
+  const { player } = session;
+  const { route } = enemy;
+  const toX = clamp(player.x + route.side * D.standOff * 1.5, floor.left, floor.right);
+  const toY = clamp(player.y + route.dy, floor.top, floor.bottom);
+  const arrived = Math.abs(enemy.x - toX) <= walk && Math.abs(enemy.y - toY) <= walk;
+  if (arrived || end >= route.until) {
+    enemy.route = null;
+    return false;
+  }
+  enemy.y = moveToward(enemy.y, toY, walk);
+  // Only cross over once clear of the player's line, so it walks round them, not through.
+  if (Math.abs(enemy.y - player.y) > D.lineTolerance + 10) enemy.x = moveToward(enemy.x, toX, walk);
+  return true;
 }
 
 /** Where an enemy stops: beside the player, on its own side. */
@@ -244,7 +283,11 @@ function updateEnemy(session, enemy, end, dtMs) {
     case 'approaching': {
       const distance = Math.abs(dx);
       // Choose the next attack: more hurricane kicks as the fight builds up (FR-002).
-      if (!enemy.plan) enemy.plan = session.rng.next() < difficulty(session).kickChance ? 'kick' : 'punch';
+      if (!enemy.plan) {
+        enemy.plan = session.rng.next() < difficulty(session).kickChance ? 'kick' : 'punch';
+        planRoute(session, enemy, end);
+      }
+      if (enemy.route && followRoute(session, enemy, end, walk)) return;
       const kickReady = enemy.plan === 'kick' && distance >= D.dashMin && distance <= D.dashMax;
       const punchReady = distance <= D.attackRange;
       if (lined && canAttack && (kickReady || punchReady) && doneHesitating(session, enemy, end)) {

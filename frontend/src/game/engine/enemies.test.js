@@ -531,3 +531,45 @@ describe('no fixed rhythm', () => {
     expect(session.player.health).toBe(FULL);
   });
 });
+
+describe('walking round the player', () => {
+  it('a flanker steps off the line, walks round without attacking, and attacks from behind', () => {
+    // The player faces right; the enemy is in front of them and is set to go round.
+    const session = arena([{ x: 600, route: { side: -1, dy: 70, until: 4000 } }]);
+    let offLine = false;
+    let events = [];
+    while (first(session).route && session.time < 4000) {
+      events = events.concat(run(session, STEP_MS));
+      const enemy = first(session);
+      if (Math.abs(enemy.y - 400) > TUNING.distance.lineTolerance) offLine = true;
+      // Never in front of the player's line while crossing.
+      if (Math.abs(enemy.y - 400) <= TUNING.distance.lineTolerance) expect(enemy.x).toBeGreaterThan(400);
+    }
+    expect(offLine).toBe(true);
+    expect(types(events)).not.toContain('playerHit');
+    expect(first(session).x).toBeLessThan(400); // behind the player now
+    const after = run(session, 3000);
+    const hit = hits(after)[0];
+    expect(hit).toBeDefined();
+    expect(hit.critical).toBe(true); // a hit on the back
+  });
+
+  it('only some enemies go round, more as the fight builds up', () => {
+    const flankShare = (defeated) => {
+      let flanked = 0;
+      for (let seed = 1; seed <= 200; seed += 1) {
+        const session = arena([{ x: 600, plan: null }]);
+        session.rng = createRandom(seed);
+        session.stats.enemiesDefeated = defeated;
+        run(session, STEP_MS);
+        if (first(session).route) flanked += 1;
+      }
+      return flanked / 200;
+    };
+    const early = flankShare(0);
+    const late = flankShare(TUNING.difficulty.fullAfterDefeats);
+    expect(early).toBeGreaterThan(0.03);
+    expect(early).toBeLessThan(0.3);
+    expect(late).toBeGreaterThan(early);
+  });
+});

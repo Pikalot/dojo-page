@@ -47,6 +47,9 @@ export const TUNING = Object.freeze({
     reach: 90, // player's parry and strike reach, across
     attackRange: 80, // an enemy planning a punch winds up at this distance or closer
     standOff: 70, // enemies stop this far from the player; the whirlwind kick lands here
+    // Walking round the player: this far off their line, and give up after this long.
+    flankDetour: 70,
+    flankMaxMs: 4000,
     // An enemy planning a hurricane kick stays back between these distances, then kicks.
     dashMin: 250,
     dashMax: 450,
@@ -104,6 +107,8 @@ export const TUNING = Object.freeze({
     kickChance: Object.freeze({ start: 0.1, end: 0.6 }),
     // The chance a punch is a feint: the wind-up, then no punch (and no swish).
     feintChance: Object.freeze({ start: 0, end: 0.15 }),
+    // The chance an enemy in front of the player walks round to attack from behind.
+    flankChance: Object.freeze({ start: 0.15, end: 0.4 }),
     onScreen: Object.freeze({ start: 2, end: 7 }),
     maxOnScreen: 7,
     spawnGapMs: Object.freeze({ start: 2000, end: 900 }),
